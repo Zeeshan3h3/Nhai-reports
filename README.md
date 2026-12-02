@@ -47,7 +47,7 @@ data/ PDFs, Excel
    ▼  Phase 3  src/linker.py     chainage map + cross-doc links  → out/graph/nodes.csv, mentions.csv
    ▼  Phase 4  src/checks.py     checks → findings               → out/findings/findings.json
    ▼  Phase 5  src/report.py     evidence crops + Excel workbook → out/crops/*.png, DPR_review_findings.xlsx
-   ▼  Phase 6  (to do)           Streamlit review screen
+   ▼  Phase 6  src/app.py        Streamlit review screen         → out/findings/verdicts.csv
 ```
 
 Everything runs locally on a laptop. No GPU, no cloud LLM: no project data leaves the machine.
@@ -65,6 +65,7 @@ python src/items.py         # Phase 2
 python src/linker.py        # Phase 3
 python src/checks.py        # Phase 4
 python src/report.py        # Phase 5
+streamlit run src/app.py    # Phase 6: review screen at http://localhost:8501
 ```
 
 Open `out/findings/DPR_review_findings.xlsx`: a Summary sheet, the Findings sheet (with an officer
@@ -78,7 +79,7 @@ config/    sections.yaml  which schedule section holds which kind of item
            synonyms.yaml  column-name roles (chainage, span, skew, ...) and value aliases
            linking.yaml   which kinds can be the same item, distance tolerances
            checks.yaml    severity per check, summary-to-list mapping, tolerances
-src/       reader.py  audit.py  items.py  linker.py  checks.py  report.py  peek.py
+src/       reader.py  audit.py  items.py  linker.py  checks.py  report.py  app.py  peek.py
 data/      input files (git-ignored)
 out/       generated output (git-ignored)
 ```
@@ -152,6 +153,18 @@ medium confidence because they depend on the chainage map.
 - Looking at the crops exposed a real linking bug (canal syphons listed as culverts in Schedule A but
   as bridges in Schedule B), which removed 4 false alarms.
 
+### Phase 6 – review screen (`src/app.py`)
+- Streamlit app: severity counts, reviewed count and live precision at the top.
+- Road strip map (design chainage km 116–173): one dot per finding, coloured by severity; click a dot
+  to open the finding.
+- Sidebar filters: severity, family, confidence, verdict, chainage range.
+- Findings table; selecting a row opens the detail panel with the observation, the evidence crops
+  side by side (e.g. the Schedule A row next to the Schedule B row), requirement and suggested action.
+- Officer verdict (True / False / Unsure) and remarks, saved to `out/findings/verdicts.csv` so they
+  survive restarts.
+- Export of the findings confirmed as true as an Excel observation list.
+- Tested by clicking through in a browser: row selection, map selection, verdict saving and export.
+
 ---
 
 ## What is left
@@ -161,7 +174,7 @@ medium confidence because they depend on the chainage map.
 | 4 (rules) | IRC rules on the curve report: minimum radius for design speed, vertical-curve K values; each limit taken from the IRC PDF and cited | to do – limits must be verified from the IRC documents |
 | 3 / 4 | Link more documents: DPR main report structure tables, PATSC slides, cost estimate (Excel), Schedule C facilities | to do |
 | 4 | Cost-estimate arithmetic (abstracts = sum of items; PATSC cost = estimate) | to do |
-| 6 | Streamlit review screen: severity counts, chainage strip map, findings table, evidence side by side, accept/reject, export | to do |
+| 6 | Review screen: observation letter in Word format; open the PDF page from the evidence | optional extras |
 | 7 | Hand-verify every finding, report precision and extraction coverage, list limitations | to do |
 | 8 | Concept note, technical documentation, demo video, sample outputs, packaged code | to do |
 | later | Optional local LLM (Ollama) to word observations, never to add facts; reading drawings (plan & profile) | stretch |
