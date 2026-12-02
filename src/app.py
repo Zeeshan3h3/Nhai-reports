@@ -27,7 +27,7 @@ SEVERITIES = ["Critical", "Major", "Minor", "Advisory"]
 SEV_COLOURS = ["#C0392B", "#E67E22", "#D4AC0D", "#2E86C1"]
 VERDICT_CHOICES = ["Not reviewed", "✅ True", "❌ False", "❓ Unsure"]
 DOC_NAMES = {"schA": "Schedule A", "schB": "Schedule B", "schC": "Schedule C", "schD": "Schedule D",
-             "tcsS": "TCS Schedule"}
+             "tcsS": "TCS Schedule", "curveXL": "Curve report (Excel)", "costXL": "Cost estimate (Excel)"}
 
 
 # ---------------------------------------------------------------- data
@@ -162,6 +162,12 @@ if fid:
     ev_cols = st.columns(len(f["evidence"]))
     for col, e in zip(ev_cols, f["evidence"]):
         with col:
+            if e.get("xlsx"):  # spreadsheet evidence: sheet and row instead of a page image
+                st.markdown(f"**{DOC_NAMES.get(e['doc'], e['doc'])}**, sheet '{e['section']}'"
+                            + (f", row {e['page']}" if e["page"] else "")
+                            + (f" · {e['chainage']}" if e.get("chainage") else ""))
+                st.code(e.get("value", ""), language=None)
+                continue
             st.markdown(f"**{DOC_NAMES.get(e['doc'], e['doc'])}**, page {e['page']}, §{e['section']}"
                         + (f" · {e['chainage']}" if e.get("chainage") else ""))
             crop = ROOT / e["crop"] if e.get("crop") else None

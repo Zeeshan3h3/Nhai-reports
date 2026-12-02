@@ -452,14 +452,206 @@ def check_clearances(items, **_):
     return out
 
 
+# ---------------------------------------------------------------- IRC compliance (alignment)
+
+IRC = yaml.safe_load((ROOT / "config/irc_rules.yaml").read_text(encoding="utf-8"))
+
+
+def load_alignment() -> dict:
+    """Curve report data + spreadsheet formula errors (read once per run)."""
+    import excel
+    return {"horizontal": excel.horizontal_elements(), "vertical": excel.vertical_points(),
+            "errors": excel.error_cells(IRC["spreadsheet_errors"])}
+
+
+def ev_xl(source: str, sheet: str, row: int, chainage: float | None, value: str) -> dict:
+    """Evidence that points to a spreadsheet cell row instead of a PDF page."""
+    return {"doc": source, "page": row, "section": sheet, "table_title": "", "item_id": f"{sheet}!{row}",
+            "chainage": f"design Ch. {km(chainage)}" if chainage is not None else "", "value": value, "xlsx": True}
+
+
+def merge_stretches(spans: list[tuple[float, float]], gap: float) -> list[list[float]]:
+    out: list[list[float]] = []
+    for s, e in sorted(spans):
+        if out and s - out[-1][1] <= gap:
+            out[-1][1] = max(out[-1][1], e)
+        else:
+            out.append([s, e])
+    return out
+
+
+def uncovered(stretch: list[float], covers: list[tuple[float, float]], tol: float) -> list[tuple[float, float]]:
+    """Parts of a stretch not inside any cover, ignoring pieces shorter than tol."""
+    pieces = [tuple(stretch)]
+    for cs, ce in covers:
+        nxt = []
+        for s, e in pieces:
+            if ce <= s or cs >= e:
+                nxt.append((s, e))
+                continue
+            if cs > s:
+                nxt.append((s, cs))
+            if ce < e:
+                nxt.append((ce, e))
+        pieces = nxt
+    return [(s, e) for s, e in pieces if e - s > tol]
+
+
+def check_design_speed(items, alignment, **_):
+    out, rule = [], IRC["design_speed"]
+    tol = CFG["speed_stretch_tolerance_m"]
+    elements = [e for e in alignment["horizontal"] if e["speed"] and e["start"] is not None]
+    for e in elements:
+        if e["speed"] < rule["minimum_kmph"]:
+            out.append(finding(
+                "speed_below_minimum", "compliance",
+                f"Design speed {e['speed']:g} km/h at Ch. {km(e['start'])}–{km(e['end'])} is below the minimum {rule['minimum_kmph']} km/h",
+                f"The curve report gives a design speed of {e['speed']:g} km/h for this element; the minimum for plain/rolling terrain is {rule['minimum_kmph']} km/h.",
+                [ev_xl("curveXL", "HCR", e["row"], e["start"], f"{e['type']}, {e['speed']:g} km/h")],
+                f"{IRC['source']} Table 2.1", "Redesign the element for at least the minimum design speed.",
+                chainage=e["start"]))
+    low = [(e["start"], e["end"]) for e in elements if e["speed"] < rule["ruling_kmph"]]
+    deviations = [(i["ch_start"], i["ch_end"]) for i in items if i["kind"] == "speed_deviation" and i["ch_start"]]
+    dev_item = next((i for i in items if i["kind"] == "speed_deviation"), None)
+    for stretch in merge_stretches(low, tol):
+        for s, e in uncovered(stretch, deviations, tol):
+            row = next(x["row"] for x in elements if x["end"] > s and x["speed"] < rule["ruling_kmph"])
+            evidence = [ev_xl("curveXL", "HCR", row, s, f"{rule['minimum_kmph']} km/h from {km(s)} to {km(e)}")]
+            if dev_item:
+                evidence.append(ev({**dev_item, "ch_start": None}, "Schedule D list of design-speed deviations"))
+            out.append(finding(
+                "speed_deviation_not_listed", "compliance",
+                f"Design speed below {rule['ruling_kmph']} km/h at Ch. {km(s)}–{km(e)} is not listed as a deviation in Schedule D",
+                f"The curve report uses {rule['minimum_kmph']} km/h over {e - s:.0f} m (Ch. {km(s)} to {km(e)}), but no "
+                f"stretch in the Schedule D deviation list (Annexure II) covers it. IRC:SP:84 allows the minimum design "
+                f"speed only where it is indicated as a deviation in Schedule D.",
+                evidence, rule["clause"],
+                "Add this stretch to the Schedule D deviation list with justification, or redesign it for the ruling speed.",
+                confidence="high", chainage=s))
+    return out
+
+
+def check_horizontal_radius(items, alignment, **_):
+    out, rule = [], IRC["horizontal_radius"]
+    allowed = [(i["ch_start"], i["ch_end"]) for i in items if i["kind"] == "geometric_deficiency" and i["ch_start"]]
+    for e in alignment["horizontal"]:
+        r = e["radius"]
+        if e["type"] != "Curve" or r is None or r >= rule["desirable_min_m"]:
+            continue
+        below_abs = r < rule["absolute_min_m"]
+        in_schedule_b = any(s <= e["start"] <= t or s <= e["end"] <= t for s, t in allowed)
+        if not below_abs and in_schedule_b:
+            continue  # below desirable but in a stretch Schedule B indicates: permitted
+        out.append(finding(
+            "radius_below_absolute" if below_abs else "radius_below_desirable", "compliance",
+            f"Curve at Ch. {km(e['start'])}: radius {r:.0f} m is below the {'absolute' if below_abs else 'desirable'} minimum",
+            f"Radius {r:.0f} m; IRC:SP:84 plain/rolling desirable minimum {rule['desirable_min_m']} m, absolute minimum "
+            f"{rule['absolute_min_m']} m." + ("" if below_abs else " The curve is not in a stretch Schedule B indicates for relaxation."),
+            [ev_xl("curveXL", "HCR", e["row"], e["start"], f"radius {r:.0f} m")], rule["clause"],
+            "Increase the radius, or record the section in Schedule B where the relaxation is permitted.",
+            chainage=e["start"]))
+    return out
+
+
+def check_gradients(alignment, **_):
+    out, rule = [], IRC["gradient"]
+    points = [p for p in alignment["vertical"] if isinstance(p["grade_out"], (int, float))]
+    between = []
+    for p, nxt in zip(points, points[1:] + [None]):
+        g = round(abs(p["grade_out"]) * 100, 3)  # 0.033 * 100 must equal 3.3, not 3.3000000000000003
+        end = nxt["station"] if nxt else None
+        where = f"Ch. {km(p['station'])}" + (f"–{km(end)}" if end else "")
+        if g > rule["limiting_pct"]:
+            out.append(finding(
+                "gradient_above_limiting", "compliance", f"Gradient {g:.3f}% at {where} exceeds the limiting gradient {rule['limiting_pct']}%",
+                f"The vertical profile has a grade of {p['grade_out'] * 100:+.3f}% after PVI {km(p['station'])}"
+                + (f" (length {end - p['station']:.0f} m)" if end else "") + f"; the limiting gradient for plain/rolling terrain is {rule['limiting_pct']}%.",
+                [ev_xl("curveXL", "VCR DATA", p["row"], p["station"], f"grade out {p['grade_out'] * 100:+.3f}%")],
+                rule["clause"], "Flatten the grade to the limiting gradient or record a justified deviation in Schedule D.",
+                confidence="high" if g - rule["limiting_pct"] > 0.05 else "medium", chainage=p["station"]))
+        elif g > rule["ruling_pct"]:
+            between.append((p, end, g))
+    if between:
+        total = sum((end - p["station"]) for p, end, _ in between if end)
+        worst = sorted(between, key=lambda x: -x[2])[:3]
+        out.append(finding(
+            "gradients_above_ruling", "compliance",
+            f"{len(between)} grades between the ruling {rule['ruling_pct']}% and limiting {rule['limiting_pct']}% gradient ({total / 1000:.1f} km)",
+            f"IRC:SP:84 allows the limiting gradient only in difficult situations and for short lengths. {len(between)} grade "
+            f"segments (about {total / 1000:.1f} km in total) are steeper than the ruling gradient. Steepest: "
+            + "; ".join(f"{g:.2f}% at Ch. {km(p['station'])}" for p, _, g in worst) + ".",
+            [ev_xl("curveXL", "VCR DATA", p["row"], p["station"], f"grade out {p['grade_out'] * 100:+.3f}%") for p, _, _ in worst],
+            rule["clause"], "Confirm each is a difficult situation of short length; otherwise flatten to the ruling gradient.",
+            confidence="medium"))
+    return out
+
+
+def check_vertical_k(alignment, **_):
+    out = []
+    for p in alignment["vertical"]:
+        if p["k"] is not None and p["min_k_ssd"] is not None and p["k"] < p["min_k_ssd"]:
+            out.append(finding(
+                "k_below_stated_minimum", "compliance",
+                f"{p['curve_type']} curve at Ch. {km(p['station'])}: K {p['k']:g} below the stated minimum {p['min_k_ssd']:g}",
+                f"The curve report states a minimum K of {p['min_k_ssd']:g} for stopping sight distance at {p['speed']:g} km/h, "
+                f"but this curve has K = {p['k']:g}.",
+                [ev_xl("curveXL", "VCR DATA", p["row"], p["station"], f"K {p['k']:g}, minimum {p['min_k_ssd']:g}")],
+                IRC["vertical_curves"]["clause"], "Lengthen the vertical curve to meet the minimum K.", chainage=p["station"]))
+    return out
+
+
+def check_spreadsheet_errors(alignment, **_):
+    out = []
+    import excel
+    for doc, sheets in alignment["errors"].items():
+        total = sum(len(cells) for codes in sheets.values() for cells in codes.values())
+        by_code = defaultdict(int)
+        for codes in sheets.values():
+            for code, cells in codes.items():
+                by_code[code] += len(cells)
+        ranked = sorted(sheets.items(), key=lambda kv: -sum(len(c) for c in kv[1].values()))
+        check = "spreadsheet_errors_cost" if doc == "costXL" else "spreadsheet_errors_other"
+        out.append(finding(
+            check, "completeness",
+            f"{excel.XLSX_NAMES[doc]}: {total} cells show formula errors in {len(sheets)} sheets",
+            f"Cells display {', '.join(f'{k} ×{v}' for k, v in sorted(by_code.items(), key=lambda kv: -kv[1]))}. "
+            "#REF! means a formula points to a deleted cell or sheet, so any quantity or amount that depends on it is "
+            "unreliable. Most affected sheets: "
+            + "; ".join(f"{s} ({sum(len(c) for c in codes.values())})" for s, codes in ranked[:6]) + ".",
+            [{"doc": doc, "page": 0, "section": s, "table_title": "", "item_id": s, "chainage": "",
+              "value": f"{', '.join(sorted(codes))} e.g. {next(iter(codes.values()))[0]}", "xlsx": True}
+             for s, codes in ranked[:3]],
+            "Quantities and estimates must be computed from intact formulas",
+            "Repair the broken references and confirm the totals that depend on them.",
+            confidence="high"))
+    return out
+
+
+def check_curve_data_stated(alignment, **_):
+    curves = [e for e in alignment["horizontal"] if e["type"] == "Curve"]
+    missing = [c for c in curves if c["superelevation"] in (None, "") and c["transition"] in (None, "")]
+    if not curves or len(missing) < len(curves) / 2:
+        return []
+    return [finding(
+        "curve_data_not_stated", "completeness",
+        f"Curve report gives no superelevation or transition length for {len(missing)} of {len(curves)} curves",
+        "The Horizontal Alignment Report leaves the superelevation, extra widening and transition-length columns empty, "
+        "so IRC:SP:84 cl. 2.9.2 (spiral transitions) and cl. 2.9.3 (superelevation limits) cannot be verified from it.",
+        [ev_xl("curveXL", "HCR", c["row"], c["start"], f"radius {c['radius']:.0f} m, superelevation blank") for c in missing[:2]],
+        f"{IRC['source']} cl. 2.9.2 and 2.9.3", "Provide superelevation and transition details for every curve.",
+        confidence="high")]
+
+
 CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_junction_types, check_unlinked,
           check_empty_appendix, check_tcs_coverage, check_range_lengths, check_side_sums, check_total_rows,
-          check_clearances]
+          check_clearances, check_design_speed, check_horizontal_radius, check_gradients, check_vertical_k,
+          check_spreadsheet_errors, check_curve_data_stated]
 
 
-def run_checks(items, nodes, mentions, totals, index, verbose: bool = False) -> list[dict]:
+def run_checks(items, nodes, mentions, totals, index, verbose: bool = False, alignment: dict | None = None) -> list[dict]:
     """Run every check and return the findings, sorted and numbered."""
-    context = dict(items=items, nodes=nodes, mentions=mentions, totals=totals, index=index)
+    alignment = alignment if alignment is not None else load_alignment()
+    context = dict(items=items, nodes=nodes, mentions=mentions, totals=totals, index=index, alignment=alignment)
     findings = []
     for check in CHECKS:
         found = check(**context)

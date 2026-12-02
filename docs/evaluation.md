@@ -10,9 +10,9 @@ sample itself. Every number below is reproducible with the commands in the last 
 | Extraction coverage | **97.8%** of table words, **100%** of chainages on all 96 table pages | `src/audit.py`: words inside every PDF table area vs words in the CSVs |
 | Value agreement | **99.2%** (1,306 / 1,316 numbers); the 10 misses are correct values on wrapped rows | `src/evaluate.py`: every extracted number looked up on its PDF row |
 | Rows located on their page | **99.9%** (1,334 / 1,336 items with a chainage) | same |
-| Planted-error recall | **10 / 10** caught | `tests/inject_errors.py`: 10 known errors planted, full re-run |
+| Planted-error recall | **14 / 14** caught (10 schedule checks + 4 IRC/alignment checks) | `tests/inject_errors.py`: 14 known errors planted, full re-run |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical in both documents | `src/linker.py` |
-| Precision of findings | **pending officer review** (61 findings) | review screen verdicts → `src/evaluate.py` |
+| Precision of findings | **pending officer review** (72 findings) | review screen verdicts → `src/evaluate.py` |
 | Run time | **75 s** for the full pipeline on a laptop (reader 60 s, report 12 s, items + linking + checks 3 s) | `tests/time_pipeline.py` |
 
 ## 1. Extraction
@@ -59,6 +59,10 @@ pipeline was re-run. A case counts as caught when a new finding of the expected 
 | VUP vertical clearance 4.5 m (< 5.5 m) | clearance_below_standard | yes |
 | Extra box culvert vs summary count | summary_count_mismatch | yes |
 | FOB removed vs summary count | summary_count_mismatch | yes |
+| Curve radius 300 m (desirable minimum 400 m) | radius_below_desirable | yes |
+| Grade 4.5% (limiting 3.3%) | gradient_above_limiting | yes |
+| 80 km/h element outside the Schedule D deviation list | speed_deviation_not_listed | yes |
+| Vertical curve K at half the stated minimum | k_below_stated_minimum | yes |
 
 The first run caught 6 of 10. Three misses were mistakes in the test cases themselves; one was a
 real weakness: the total-row check accepted a total if it matched *any* column sum, so a wrong total
@@ -71,14 +75,27 @@ and in the Schedule C sign list).
 
 ## 4. Findings and precision
 
-The checks raise **61 findings** on the sample DPR: 24 Major, 27 Minor, 10 Advisory.
+The checks raise **72 findings** on the sample DPR: 31 Major, 29 Minor, 12 Advisory.
 
 | Family | Findings | Confidence |
 |---|---|---|
 | count (summary vs list, numbering) | 8 | high |
-| arithmetic (totals, LHS + RHS) | 2 | high |
-| completeness (no partner in the other schedule, empty appendix) | 38 | mostly medium |
+| arithmetic (totals, LHS + RHS) | 3 | high |
+| completeness (no partner in the other schedule, empty appendix, spreadsheet errors, missing curve data) | 41 | mostly medium |
 | consistency (smaller opening, junction type change) | 13 | high / medium |
+| compliance (IRC:SP:84 design speed, gradients; DPR-stated K) | 7 | high / medium |
+
+IRC compliance on the alignment (curve report, Excel), limits read from IRC:SP:84-2014 itself:
+
+- All 29 horizontal curves are at or above the 400 m desirable minimum radius (Table 2.6): no finding.
+- 4 stretches run at the minimum design speed (80 km/h) without being listed in the Schedule D deviation
+  list, which cl. 2.2.2 requires (one verified by hand: about 1.06 km before a listed deviation starts).
+- 2 grades exceed the 3.3% limiting gradient by a few thousandths (3.302%, 3.304%); 28 grades lie between
+  the ruling and limiting gradient (one advisory finding).
+- All vertical curves meet the minimum K the curve report itself states.
+- The curve report leaves superelevation and transition lengths blank, so cl. 2.9.2 / 2.9.3 cannot be checked.
+- The cost estimate workbook shows 1,321 formula-error cells (mostly #REF!) in 36 sheets; the curve report 52.
+- The Schedule D deviation table's total (24,760 m) differs from the sum of its 14 rows (24,756 m).
 
 Confirmed by hand against the PDF text so far: both summary-count mismatches in Schedule A, the empty
 appendix page, a guard-rail row where LHS + RHS ≠ total, the retaining-wall total 3 m off the sum of
@@ -96,8 +113,10 @@ chainage map (see limitations).
   bypass, matched bridges). A local shift larger than the matching distance (60 m for culverts) can turn
   a real match into a "not covered" finding.
 - **Drawings are not read.** Plan and profile, cross-section and road-furniture drawings are not used yet.
-- **IRC rules not yet implemented.** Compliance is checked only against limits the schedule itself states
-  (underpass clearances). Curve radius and vertical-curve checks need the limits taken from the IRC documents.
+- **IRC edition.** IRC limits come from IRC:SP:84-2014 (the free public copy); the schedules cite the 2019
+  edition. Every compliance finding names the 2014 edition; values should be confirmed against 2019.
+- **Vertical curves.** IRC:SP:84 refers vertical-curve design to IRC:SP:23, which was not available, so K values
+  are checked against the minimum the DPR's own curve report states, not against IRC:SP:23 directly.
 - **Messy tables.** Schedule A utility tables (Annex III) extract with merged columns; their totals are skipped.
   Rows with two values in one column (LHS/RHS deck widths) keep only the first.
 - **Schedules C and D** are extracted but not yet mapped to item kinds or checked, apart from numbering.

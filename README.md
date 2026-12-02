@@ -83,7 +83,8 @@ config/    sections.yaml  which schedule section holds which kind of item
            synonyms.yaml  column-name roles (chainage, span, skew, ...) and value aliases
            linking.yaml   which kinds can be the same item, distance tolerances
            checks.yaml    severity per check, summary-to-list mapping, tolerances
-src/       reader.py  audit.py  items.py  linker.py  checks.py  report.py  app.py  evaluate.py  peek.py
+           irc_rules.yaml IRC:SP:84 limits with clause and edition
+src/       reader.py  audit.py  items.py  linker.py  excel.py  checks.py  report.py  app.py  evaluate.py  peek.py
 tests/     inject_errors.py (planted-error recall)  time_pipeline.py (run time)
 docs/      evaluation.md (results, method, limitations)
 data/      input files (git-ignored)
@@ -134,7 +135,7 @@ Python venv, folder structure, `.gitignore` that keeps the sample data out of gi
 - Spot check of 11 links found 2 errors (old-road culverts matched to new culverts); fixed.
 
 ### Phase 4 – check engine (`src/checks.py`)
-11 checks in 6 families, all driven by `config/checks.yaml`:
+17 checks in 6 families, driven by `config/checks.yaml` and `config/irc_rules.yaml`:
 
 | Family | Checks |
 |---|---|
@@ -143,11 +144,26 @@ Python venv, folder structure, `.gitignore` that keeps the sample data out of gi
 | completeness | existing structure/junction with no entry in Schedule B; rebuild with no existing structure; empty appendix pages |
 | coverage | TCS segments continuous, no gaps or overlaps |
 | arithmetic | length = To − From; LHS + RHS = total; "Total" rows = sum of rows |
-| compliance | underpass clearances against the minimums Schedule B §2.6.2 itself sets |
+| compliance | underpass clearances vs Schedule B §2.6.2; IRC:SP:84 design speed (vs the Schedule D deviation list), minimum radius, gradients; vertical-curve K vs the DPR's stated minimum |
+| data integrity | formula-error cells (#REF!, #N/A, ...) in the DPR spreadsheets; curve data not stated |
 
-On the sample DPR: **61 findings** (24 Major, 27 Minor, 10 Advisory). Count, arithmetic, numbering
+On the sample DPR: **72 findings** (31 Major, 29 Minor, 12 Advisory). Count, arithmetic, numbering
 and empty-appendix findings were confirmed by hand against the PDF text. Completeness findings are
 medium confidence because they depend on the chainage map.
+
+### Phase 4b – IRC rules on the alignment (`src/excel.py`, `config/irc_rules.yaml`)
+- Limits read from **IRC:SP:84-2014** itself (Tables 2.1, 2.6, 2.8; cl. 2.2.2, 2.9.3, 2.9.6.4), each rule
+  citing its clause and edition. The schedules cite the 2019 edition, so values are to be confirmed against it.
+- `excel.py` reads the curve report exported from the design software: 130 horizontal elements (29 curves)
+  with radius and design speed, and 132 vertical points with grades and K values.
+- Design speed: every stretch below the ruling 100 km/h must lie in the **Schedule D deviation list**
+  (cl. 2.2.2) — a cross-document check between the curve report and Schedule D.
+- Radius vs desirable/absolute minimum (below desirable allowed only in Schedule B relaxation stretches);
+  gradients vs ruling/limiting; vertical-curve K vs the minimum the curve report states (IRC:SP:23 itself
+  was not available).
+- Data integrity: formula-error cells (#REF!, #N/A, #DIV/0!, ...) in the curve report and cost estimate;
+  missing superelevation/transition data.
+- Spreadsheet evidence points to sheet and row instead of a PDF page.
 
 ### Phase 5 – evidence and export (`src/report.py`)
 - Locates each cited value on its PDF page (chainage, label or number; serial numbers as whole
@@ -177,10 +193,10 @@ medium confidence because they depend on the chainage map.
 |---|---|
 | Extraction coverage | 97.8% of table words, 100% of chainages (96 pages) |
 | Value agreement | 99.2% of extracted numbers found on their PDF row (misses are correct values on wrapped rows) |
-| Planted-error recall | 10 / 10 known errors caught |
+| Planted-error recall | 14 / 14 known errors caught (incl. 4 IRC/alignment cases) |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical |
 | Run time | ~75 s for the full pipeline on a laptop |
-| Precision | pending officer review of the 61 findings in the review screen |
+| Precision | pending officer review of the 72 findings in the review screen |
 
 - `evaluate.py` looks up every extracted number on its PDF row automatically, and reads precision
   from the officer verdicts.
@@ -195,11 +211,11 @@ medium confidence because they depend on the chainage map.
 
 | Phase | Work | Status |
 |---|---|---|
-| 4 (rules) | IRC rules on the curve report: minimum radius for design speed, vertical-curve K values; each limit taken from the IRC PDF and cited | to do – limits must be verified from the IRC documents |
+| 4 (rules) | Confirm IRC limits against the 2019 edition of IRC:SP:84; vertical-curve K against IRC:SP:23 itself; spiral and superelevation checks once the data is available | partly done – SP:84-2014 rules implemented |
 | 3 / 4 | Link more documents: DPR main report structure tables, PATSC slides, cost estimate (Excel), Schedule C facilities | to do |
 | 4 | Cost-estimate arithmetic (abstracts = sum of items; PATSC cost = estimate) | to do |
 | 6 | Review screen: observation letter in Word format; open the PDF page from the evidence | optional extras |
-| 7 | Record officer verdicts for all 61 findings and report precision (overall and per family) | in progress – measurement built, review pending |
+| 7 | Record officer verdicts for all 72 findings and report precision (overall and per family) | in progress – measurement built, review pending |
 | 8 | Concept note, technical documentation, demo video, sample outputs, packaged code | to do |
 | later | Optional local LLM (Ollama) to word observations, never to add facts; reading drawings (plan & profile) | stretch |
 

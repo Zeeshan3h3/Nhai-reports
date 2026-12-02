@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from checks import load, run_checks  # noqa: E402
+from checks import load, load_alignment, run_checks  # noqa: E402
 from linker import build_graph  # noqa: E402
 
 OUT = ROOT / "out" / "eval"
@@ -107,6 +107,36 @@ def missing_fob(items, nodes):
     return f"{i['item_id']} deleted (summary still says 2 FOBs)"
 
 
+# ---- IRC alignment cases: these change the curve-report data instead of the items
+
+def tight_radius(items, nodes, al):
+    allowed = [(i["ch_start"], i["ch_end"]) for i in items if i["kind"] == "geometric_deficiency"]
+    c = next(e for e in al["horizontal"] if e["type"] == "Curve"
+             and not any(s <= e["start"] <= t for s, t in allowed))
+    c["radius"] = 300.0
+    return f"curve at {c['start']:.0f}: radius set to 300 m (desirable minimum 400 m)"
+
+
+def steep_grade(items, nodes, al):
+    p = al["vertical"][10]
+    p["grade_out"] = 0.045
+    return f"grade after PVI {p['station']:.0f} set to 4.5% (limiting 3.3%)"
+
+
+def unlisted_low_speed(items, nodes, al):
+    deviations = [(i["ch_start"], i["ch_end"]) for i in items if i["kind"] == "speed_deviation"]
+    e = next(x for x in al["horizontal"] if x["speed"] == 100 and x["end"] - x["start"] > 200
+             and not any(s - 100 <= x["start"] <= t + 100 for s, t in deviations))
+    e["speed"] = 80.0
+    return f"element at {e['start']:.0f}-{e['end']:.0f}: design speed 100 -> 80 km/h, not in Schedule D"
+
+
+def short_vertical_curve(items, nodes, al):
+    p = next(x for x in al["vertical"] if x["k"] and x["min_k_ssd"])
+    p["k"] = round(p["min_k_ssd"] * 0.5, 1)
+    return f"crest curve at {p['station']:.0f}: K set to half the stated minimum"
+
+
 CASES = [
     ("Wrong table total", "total_row_mismatch", wrong_total),
     ("LHS + RHS ≠ total", "side_sum_mismatch", side_sum),
@@ -118,24 +148,31 @@ CASES = [
     ("Underpass clearance too low", "clearance_below_standard", low_clearance),
     ("Extra culvert vs summary", "summary_count_mismatch", extra_box_culvert),
     ("Missing FOB vs summary", "summary_count_mismatch", missing_fob),
+    ("IRC: radius below desirable minimum", "radius_below_desirable", tight_radius),
+    ("IRC: gradient above limiting", "gradient_above_limiting", steep_grade),
+    ("IRC: 80 km/h not listed in Schedule D", "speed_deviation_not_listed", unlisted_low_speed),
+    ("Vertical curve K below stated minimum", "k_below_stated_minimum", short_vertical_curve),
 ]
+ALIGNMENT_CASES = {tight_radius, steep_grade, unlisted_low_speed, short_vertical_curve}
 
 
-def findings_for(items, totals, index):
+def findings_for(items, totals, index, alignment):
     _, _, nodes, mentions = build_graph(items)
-    return nodes, {(f["check"], f["title"]) for f in run_checks(items, nodes, mentions, totals, index)}
+    found = run_checks(items, nodes, mentions, totals, index, alignment=alignment)
+    return nodes, {(f["check"], f["title"]) for f in found}
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     items, _, _, totals, index = load()
-    base_nodes, baseline = findings_for(items, totals, index)
+    alignment = load_alignment()
+    base_nodes, baseline = findings_for(items, totals, index, alignment)
 
     rows = []
     for name, expected, plant in CASES:
-        trial = copy.deepcopy(items)
-        what = plant(trial, base_nodes)
-        _, found = findings_for(trial, totals, index)
+        trial, trial_al = copy.deepcopy(items), copy.deepcopy(alignment)
+        what = plant(trial, base_nodes, trial_al) if plant in ALIGNMENT_CASES else plant(trial, base_nodes)
+        _, found = findings_for(trial, totals, index, trial_al)
         new = found - baseline
         caught = any(check == expected for check, _ in new)
         rows.append({"case": name, "planted": what, "expected_check": expected, "caught": "yes" if caught else "no",

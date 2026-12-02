@@ -23,13 +23,21 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from excel import XLSX, XLSX_NAMES
 from reader import DOCS
 
 ROOT = Path(__file__).resolve().parents[1]
 FINDINGS = ROOT / "out" / "findings"
 CROPS = ROOT / "out" / "crops"
 DOC_NAMES = {"schA": "Schedule A", "schB": "Schedule B", "schC": "Schedule C", "schD": "Schedule D",
-             "tcsS": "TCS Schedule"}
+             "tcsS": "TCS Schedule", **XLSX_NAMES}
+
+
+def place(e: dict) -> str:
+    """Where an evidence item is: PDF page or spreadsheet sheet/row."""
+    if e.get("xlsx"):
+        return f"{DOC_NAMES[e['doc']]}, sheet '{e['section']}'" + (f", row {e['page']}" if e["page"] else "")
+    return f"{DOC_NAMES.get(e['doc'], e['doc'])} p.{e['page']} §{e['section']}"
 SEVERITY_FILL = {"Critical": "F4B6B6", "Major": "F9D9A6", "Minor": "FFF2B3", "Advisory": "DCE8F5"}
 VERDICTS = ["✅ True", "❌ False", "❓ Unsure"]
 
@@ -50,6 +58,8 @@ def search_terms(finding: dict, e: dict) -> list[str]:
         terms += [m.group(2), m.group(1)]             # since the label also appears as a column header
     if finding["check"] == "empty_appendix":
         terms.append(value[:20])
+    if finding["check"] == "speed_deviation_not_listed":
+        terms.append("Deviation in Design Speed")  # heading of the Schedule D deviation table
     return [t for t in terms if t]
 
 
@@ -88,8 +98,7 @@ def render_crop(doc_key: str, page_no: int, hit, out_path: Path) -> dict:
 # ---------------------------------------------------------------- observation text
 
 def observation(f: dict) -> str:
-    places = "; ".join(f"{DOC_NAMES.get(e['doc'], e['doc'])} p.{e['page']} §{e['section']}"
-                       + (f" ({e['chainage']})" if e.get("chainage") else "") for e in f["evidence"])
+    places = "; ".join(place(e) + (f" ({e['chainage']})" if e.get("chainage") else "") for e in f["evidence"])
     return (f"{f['title']}. {f['detail']} "
             f"Evidence: {places}. Requirement: {f['rule']}. "
             f"Suggested action: {f['suggested_action']} "
@@ -109,8 +118,12 @@ def write_workbook(findings: list[dict], path: Path) -> None:
                "Officer verdict", "Officer remarks"]
     ws.append(headers)
     for f in findings:
-        where = "\n".join(f"{Path(DOCS[e['doc']]).name}, page {e['page']}, search: {e.get('found_by') or '-'}"
-                          for e in f["evidence"])
+        where = "\n".join(
+            f"{XLSX[e['doc']].name}, sheet '{e['section']}'" + (f", row {e['page']}" if e["page"] else "")
+            + f": {e.get('value', '')}"
+            if e.get("xlsx") else
+            f"{Path(DOCS[e['doc']]).name}, page {e['page']}, search: {e.get('found_by') or '-'}"
+            for e in f["evidence"])
         ws.append([f["finding_id"], f["severity"], f["confidence"], f["family"], f["title"], f["observation"],
                    f["rule"], f["suggested_action"], where, "", "", ""])
         row = ws.max_row
@@ -196,6 +209,9 @@ def main() -> None:
     located = total = 0
     for f in findings:
         for n, e in enumerate(f["evidence"], start=1):
+            if e.get("xlsx"):  # spreadsheet evidence: the sheet and row are the pointer, no page image
+                e.update({"crop": None, "bbox": None, "found_by": f"sheet {e['section']}, row {e['page']}"})
+                continue
             total += 1
             doc = pymupdf.open(DOCS[e["doc"]])
             hit, term = locate(doc[e["page"] - 1], search_terms(f, e), left_margin_only=f["check"] == "serial_numbering")

@@ -19,6 +19,19 @@ severity:
   side_sum_mismatch: Minor
   total_row_mismatch: Minor
   clearance_below_standard: Critical
+  speed_below_minimum: Critical
+  speed_deviation_not_listed: Major
+  radius_below_absolute: Critical
+  radius_below_desirable: Major
+  gradient_above_limiting: Major
+  gradients_above_ruling: Advisory
+  k_below_stated_minimum: Major
+  spreadsheet_errors_cost: Major
+  spreadsheet_errors_other: Minor
+  curve_data_not_stated: Advisory
+
+# Two stretches closer than this (m) are treated as one; uncovered bits shorter than this are ignored.
+speed_stretch_tolerance_m: 50
 
 # How long a range must be off before it is reported (metres).
 length_tolerance_m: 1.0

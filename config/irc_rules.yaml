@@ -1,0 +1,33 @@
+# IRC limits used by the compliance checks.
+#
+# Every value below was read from the standard itself, not from the DPR:
+#   IRC:SP:84-2014, Manual of Specifications & Standards for Four Laning of Highways
+#   (free copy: law.resource.org/pub/in/bis/irc/irc.gov.in.sp.084.2014.pdf, kept in data/standards/).
+# The concession schedules cite the 2019 edition; values here are from the 2014 edition and
+# every finding says so. Check them against the 2019 edition before submission.
+#
+# Terrain: the curve report states "Plain & Rolling" for the whole project.
+
+source: "IRC:SP:84-2014"
+terrain: plain_rolling
+
+design_speed:            # Table 2.1, cl. 2.2.2 (PDF p.20)
+  ruling_kmph: 100
+  minimum_kmph: 80
+  clause: "IRC:SP:84-2014 Table 2.1 and cl. 2.2.2: minimum design speed only where site conditions are restrictive, and such stretches shall be indicated as deviations in Schedule D"
+
+horizontal_radius:       # Table 2.6, cl. 2.9.4 (PDF p.23)
+  desirable_min_m: 400
+  absolute_min_m: 250
+  clause: "IRC:SP:84-2014 Table 2.6 and cl. 2.9.4: radius not less than the desirable minimum (400 m, plain/rolling) except sections indicated in Schedule B, and never less than the absolute minimum (250 m)"
+
+gradient:                # Table 2.8, cl. 2.9.6.2 (PDF p.24)
+  ruling_pct: 2.5
+  limiting_pct: 3.3
+  clause: "IRC:SP:84-2014 Table 2.8: ruling gradient 2.5%, limiting gradient 3.3% (plain/rolling); limiting gradient only in difficult situations and for short lengths"
+
+vertical_curves:         # cl. 2.9.6.4 (PDF p.24) refers to IRC:SP:23, which is not available here
+  clause: "IRC:SP:84-2014 cl. 2.9.6.4: vertical curves per IRC:SP:23. Minimum K checked against the value the DPR curve report itself states (IRC:SP:23 not verified here)"
+
+# Spreadsheets in the DPR package scanned for formula errors.
+spreadsheet_errors: ["#REF!", "#N/A", "#VALUE!", "#DIV/0!", "#NAME?", "#NUM!", "#NULL!"]

@@ -95,5 +95,8 @@ rules:
   - {doc: schB, section: "13", kind: nalla_realignment}
   - {doc: schB, section: "15", kind: work_zone}
 
+  # ---------------- Schedule D: standards and approved deviations ----------------
+  - {doc: schD, section: "Annexure–II", kind: speed_deviation}   # stretches approved at a lower design speed
+
   # ---------------- TCS schedule file (separate PDF, one table) ----------------
   - {doc: tcsS, section: "", kind: tcs_segment, tag: tcs_schedule_file}
