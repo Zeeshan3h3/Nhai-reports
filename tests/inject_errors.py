@@ -155,6 +155,12 @@ def pavement_layer_differs(items, nodes):
     return f"{i['item_id']}: Schedule B DBM 50 -> 60 mm (design and drawings unchanged)"
 
 
+def bridge_span_differs(items, nodes):
+    i = next(x for x in items if x["kind"] == "minor_bridge" and x["doc"] == "schB" and x["tag"] == "new" and x["attrs"].get("span"))
+    i["attrs"]["span"] += 3.0
+    return f"{i['item_id']}: Schedule B span +3 m (road furniture table unchanged)"
+
+
 CASES = [
     ("Wrong table total", "total_row_mismatch", wrong_total),
     ("LHS + RHS ≠ total", "side_sum_mismatch", side_sum),
@@ -173,6 +179,7 @@ CASES = [
     ("Drawing: curve box differs from curve report", "drawing_vs_curve_report", drawing_radius_differs),
     ("Drawing: culvert size differs from Schedule B", "drawing_culvert_mismatch", culvert_size_differs),
     ("Pavement layer differs from design", "pavement_layers_differ", pavement_layer_differs),
+    ("Drawing structure table differs from Schedule B", "furniture_structure_mismatch", bridge_span_differs),
 ]
 ALIGNMENT_CASES = {tight_radius, steep_grade, unlisted_low_speed, short_vertical_curve, drawing_radius_differs}
 

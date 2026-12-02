@@ -752,7 +752,7 @@ def check_profile_culverts(items, **_):
             out.append(finding(
                 "drawing_culvert_mismatch", "consistency",
                 f"Culvert at Ch. {km(i['ch_start'])}: drawing and Schedule B disagree",
-                "; ".join(diffs).capitalize() + ".",
+                (lambda s: s[0].upper() + s[1:])("; ".join(diffs)) + ".",
                 [dwg_ev(c["page"], c["ch"], c["bbox"], f"{c['kind']} culvert {c['size']}"), ev(i, describe(i))],
                 "Drawings and the schedule of works must describe the same structure",
                 "Correct the drawing or the Schedule B entry.", chainage=i["ch_start"]))
@@ -835,6 +835,91 @@ def check_pavement_layers(items, **_):
     flexible_drawings = [{**t, "layers": {k: v for k, v in t["layers"].items() if k not in ("PQC", "DLC")}} for t in drawn]
     compare("flexible", sched_flex, design.get("flexible"), flexible_drawings)
     compare("rigid", sched_rigid, design.get("rigid"), [])
+    return out
+
+
+def _schedule_action(item) -> str | None:
+    if item["tag"] in ("new", "reconstruction"):
+        return item["tag"]
+    if item["tag"] == "new_or_reconstruction":
+        return "new" if str(item["attrs"].get("new_reconstruction", "")).lower().startswith("new") else "reconstruction"
+    return "new" if item["kind"] in ("vup", "lvup", "svup", "pup") else None
+
+
+def check_furniture_structures(items, **_):
+    """Stage C: the structure tables on the road furniture drawings vs Schedule B (proposed) and A (existing)."""
+    import drawings
+    tables = drawings.structure_tables()
+    kinds = {"box_culvert", "pipe_culvert", "minor_bridge", "major_bridge", "vup", "lvup", "pup", "canal_syphon"}
+    sched_b = [i for i in items if i["doc"] == "schB" and i["kind"] in kinds and i["ch_start"]]
+    sched_a = [i for i in items if i["doc"] == "schA" and i["kind"] in ("culvert", "minor_bridge", "major_bridge") and i["ch_start"]]
+    lo = min(t["proposed_ch"] for t in tables)
+    hi = max(t["proposed_ch"] for t in tables)
+    out, used = [], set()
+
+    def rf(t, value):
+        item = {"doc": "rfDWG", "page": t["page"], "section": "structure detail", "table_title": "",
+                "item_id": f"rf-p{t['page']}", "ch_start": t["proposed_ch"], "ch_basis": "design"}
+        return {**ev(item, value), "bbox_hint": t["bbox"]}
+
+    def span_text(span):
+        return f"{span[0]} x {span[1]:g} m" if span else "?"
+
+    for t in tables:
+        if not t["proposed_type"]:
+            continue
+        near = sorted((abs(i["ch_start"] - t["proposed_ch"]), n, i) for n, i in enumerate(sched_b)
+                      if abs(i["ch_start"] - t["proposed_ch"]) <= 25 and n not in used
+                      and (i["kind"] == t["proposed_type"] or {i["kind"], t["proposed_type"]} <= {"box_culvert", "pipe_culvert"}))
+        label = f"{t['proposed_type'].replace('_', ' ')} {span_text(t['proposed_span'])}, {t['action'] or '?'}"
+        if not near:
+            out.append(finding(
+                "furniture_structure_not_in_schedule", "completeness",
+                f"Structure on the road furniture drawing at Ch. {km(t['proposed_ch'])} ({label}) is not in Schedule B",
+                "The structure detail table on the drawing lists this structure, but Schedule B has no structure of that kind "
+                "within 25 m.", [rf(t, label)], "Every structure on the drawings must be in the schedule of works",
+                "Add it to Schedule B or correct the drawing.", confidence="medium", chainage=t["proposed_ch"]))
+            continue
+        _, n, i = near[0]
+        used.add(n)
+        diffs = []
+        if i["kind"] != t["proposed_type"]:
+            diffs.append(f"type {t['proposed_type'].replace('_', ' ')} on the drawing vs {i['kind'].replace('_', ' ')} in Schedule B")
+        s_nos, s_span = int(num(i["attrs"].get("span_nos")) or 1), num(i["attrs"].get("span"))
+        if t["proposed_span"] and s_span is not None and (t["proposed_span"][0] != s_nos or abs(t["proposed_span"][1] - s_span) > 0.05):
+            diffs.append(f"span {span_text(t['proposed_span'])} on the drawing vs {s_nos} x {s_span:g} m in Schedule B")
+        s_action = _schedule_action(i)
+        if t["action"] in ("new", "reconstruction") and s_action and t["action"] != s_action:
+            diffs.append(f"{t['action']} on the drawing vs {s_action} in Schedule B")
+        if diffs:
+            out.append(finding(
+                "furniture_structure_mismatch", "consistency",
+                f"Structure at Ch. {km(i['ch_start'])}: road furniture drawing and Schedule B disagree",
+                (lambda s: s[0].upper() + s[1:])("; ".join(diffs)) + ".", [rf(t, label), ev(i, describe(i))],
+                "Drawings and the schedule of works must describe the same structure",
+                "Correct the drawing or the Schedule B entry.", chainage=i["ch_start"]))
+        # existing side: the drawing's existing chainage and type should be in Schedule A
+        if t["existing_ch"]:
+            a = min(sched_a, key=lambda x: abs(x["ch_start"] - t["existing_ch"]), default=None)
+            if a is None or abs(a["ch_start"] - t["existing_ch"]) > 15:
+                out.append(finding(
+                    "furniture_existing_not_in_schedule_a", "completeness",
+                    f"Existing structure at existing Ch. {km(t['existing_ch'])} on the drawing is not in Schedule A",
+                    f"The road furniture drawing shows an existing {t['existing_type'] or 'structure'} at existing Ch. "
+                    f"{km(t['existing_ch'])} (to be {t['action'] or 'treated'} as design Ch. {km(t['proposed_ch'])}), "
+                    "but Schedule A lists no existing structure within 15 m.",
+                    [rf(t, f"existing {t['existing_type'] or ''} {span_text(t['existing_span'])}")],
+                    "Schedule A must list every existing structure the works affect",
+                    "Add the existing structure to Schedule A or correct the drawing.", confidence="medium",
+                    chainage=t["proposed_ch"]))
+    for n, i in enumerate(sched_b):
+        if n not in used and lo <= i["ch_start"] <= hi:
+            out.append(finding(
+                "schedule_structure_not_on_furniture", "completeness",
+                f"Schedule B {i['kind'].replace('_', ' ')} at Ch. {km(i['ch_start'])} has no structure table on the road furniture drawings",
+                "Schedule B lists this structure, but no structure detail table on the road furniture drawings lies within 25 m.",
+                [ev(i, describe(i))], "Every structure in the schedule of works must appear on the drawings",
+                "Add the structure to the drawings or correct Schedule B.", confidence="medium", chainage=i["ch_start"]))
     return out
 
 
@@ -952,7 +1037,7 @@ def check_curve_data_stated(alignment, **_):
 CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_junction_types, check_unlinked,
           check_empty_appendix, check_tcs_coverage, check_range_lengths, check_side_sums, check_total_rows,
           check_clearances, check_design_speed, check_horizontal_radius, check_gradients, check_vertical_k,
-          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers]
+          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers, check_furniture_structures]
 # check_profile_grades is not run: the drawings show separate LHS and RHS profiles (two
 # 'VERTICAL ALIGNMENT' bands) while the curve report has one profile, so the comparison
 # needs the band that the curve report describes before it can be trusted.

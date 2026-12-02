@@ -191,6 +191,71 @@ def tcs_layers() -> list[dict]:
     return out
 
 
+CH_RE = re.compile(r"(\d{3})\+(\d{3})")
+SPAN_RE = re.compile(r"(\d+)\s*[xX]\s*(\d+(?:\.\d+)?)")
+STRUCT_TYPES = {"B.C": "box_culvert", "P.C": "pipe_culvert", "PUP": "pup", "VUP": "vup", "LVUP": "lvup",
+                "SVUP": "svup", "MNB": "minor_bridge", "MJB": "major_bridge", "C.S": "canal_syphon"}
+
+
+def structure_tables(refresh: bool = False) -> list[dict]:
+    """The 'STRUCTURE DETAIL' tables on the road furniture sheets (existing and proposed columns).
+
+    Read by position: for each CHAINAGE label, the values on the same visual row under the
+    EXISTING and PROPOSED headers, then the TYPE, PROPOSED (action) and SPAN rows below it.
+    """
+    path = DRAWINGS["rfDWG"]
+    cache = CACHE / "structure_tables.json"
+    if cache.exists() and not refresh and cache.stat().st_mtime > path.stat().st_mtime:
+        return json.loads(cache.read_text(encoding="utf-8"))
+    out, seen = [], set()
+    with pymupdf.open(path) as doc:
+        for page_no, page in enumerate(doc, start=1):
+            raw = page.get_text("words")
+            words = [(pymupdf.Rect(w[:4]) * page.rotation_matrix, w[4], w[:4]) for w in raw]
+            cy = lambda r: (r.y0 + r.y1) / 2  # noqa: E731
+            for rect, text, unrot in words:
+                if text != "CHAINAGE":
+                    continue
+                heads = {t: (r.x0 + r.x1) / 2 for r, t, _ in words
+                         if t in ("EXISTING", "PROPOSED") and 0 < cy(rect) - cy(r) < 16 and rect.x1 - 5 < r.x0 < rect.x1 + 160}
+                if len(heads) < 2:
+                    continue
+                row_h = max(4.0, cy(rect) - min(cy(r) for r, t, _ in words if t in heads and 0 < cy(rect) - cy(r) < 16))
+                cells = {}
+                for label in ("CHAINAGE", "TYPE", "PROPOSED", "SPAN"):
+                    lab = [r for r, t, _ in words if t == label and abs(r.x0 - rect.x0) < 3 and -1 < cy(r) - cy(rect) < row_h * 5.5]
+                    if not lab:
+                        continue
+                    ly = cy(lab[0])
+                    vals = sorted(((r, t) for r, t, _ in words
+                                   if abs(cy(r) - ly) < row_h * 0.4 and rect.x1 + 2 < r.x0 < rect.x1 + 170), key=lambda z: z[0].x0)
+                    for col, hx in heads.items():
+                        cells[(label, col)] = " ".join(t for r, t in vals if abs((r.x0 + r.x1) / 2 - hx) < 30)
+                ex_ch = CH_RE.findall(cells.get(("CHAINAGE", "EXISTING"), ""))
+                pr_ch = CH_RE.findall(cells.get(("CHAINAGE", "PROPOSED"), ""))
+                pr_type = next((STRUCT_TYPES[t] for t in cells.get(("TYPE", "PROPOSED"), "").split() if t in STRUCT_TYPES), None)
+                ex_type = next((STRUCT_TYPES[t] for t in cells.get(("TYPE", "EXISTING"), "").split() if t in STRUCT_TYPES), None)
+                action_text = cells.get(("PROPOSED", "PROPOSED"), "")
+                action = ("new" if "NEW" in action_text else "reconstruction" if "RE-CONS" in action_text
+                          else "widening" if "WIDEN" in action_text else "retain" if "RETAIN" in action_text else None)
+                spans_p = SPAN_RE.findall(cells.get(("SPAN", "PROPOSED"), ""))
+                spans_e = SPAN_RE.findall(cells.get(("SPAN", "EXISTING"), ""))
+                rec = {"source": "rfDWG", "page": page_no, "bbox": list(unrot),
+                       "existing_ch": int(ex_ch[-1][0]) * 1000 + int(ex_ch[-1][1]) if ex_ch else None,
+                       "existing_type": ex_type,
+                       "existing_span": [int(spans_e[0][0]), float(spans_e[0][1])] if ex_ch and spans_e else None,
+                       "proposed_ch": int(pr_ch[-1][0]) * 1000 + int(pr_ch[-1][1]) if pr_ch else None,
+                       "proposed_type": pr_type, "action": action,
+                       "proposed_span": [int(spans_p[-1][0]), float(spans_p[-1][1])] if spans_p else None}
+                key = (rec["proposed_ch"], rec["proposed_type"], rec["existing_ch"])
+                if rec["proposed_ch"] and key not in seen:
+                    seen.add(key)
+                    out.append(rec)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(out, indent=1), encoding="utf-8")
+    return out
+
+
 if __name__ == "__main__":
     boxes = hip_boxes(refresh=True)
     print(f"{len(boxes)} curve boxes on the plan & profile sheets")

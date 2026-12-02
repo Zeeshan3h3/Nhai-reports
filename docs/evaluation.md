@@ -10,9 +10,9 @@ sample itself. Every number below is reproducible with the commands in the last 
 | Extraction coverage | **97.8%** of table words, **100%** of chainages on all 96 table pages | `src/audit.py`: words inside every PDF table area vs words in the CSVs |
 | Value agreement | **99.2%** (1,306 / 1,316 numbers); the 10 misses are correct values on wrapped rows | `src/evaluate.py`: every extracted number looked up on its PDF row |
 | Rows located on their page | **99.9%** (1,334 / 1,336 items with a chainage) | same |
-| Planted-error recall | **17 / 17** caught (10 schedule, 4 IRC/alignment, 2 drawing, 1 pavement) | `tests/inject_errors.py`: 14 known errors planted, full re-run |
+| Planted-error recall | **18 / 18** caught (10 schedule, 4 IRC/alignment, 3 drawing, 1 pavement) | `tests/inject_errors.py`: 14 known errors planted, full re-run |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical in both documents | `src/linker.py` |
-| Precision of findings | **pending officer review** (108 findings) | review screen verdicts → `src/evaluate.py` |
+| Precision of findings | **pending officer review** (139 findings) | review screen verdicts → `src/evaluate.py` |
 | Run time | **75 s** for the full pipeline on a laptop (reader 60 s, report 12 s, items + linking + checks 3 s) | `tests/time_pipeline.py` |
 
 ## 1. Extraction
@@ -110,6 +110,12 @@ its 259 rows, a rebuilt box culvert smaller than the existing one, and the skipp
 will be updated with overall precision and precision per family once verdicts are recorded.
 Completeness findings are expected to be the weakest, because they depend on the existing → design
 chainage map (see limitations).
+
+## Chainage map check
+
+The road furniture drawings give both the existing and the design chainage for 81 structures. Against
+these, the rebuilt existing -> design map has a median error of 9.7 m, 90% of cases within 31 m (one outlier
+of about 2 km, likely a structure moved to a new location).
 
 ## 5. Limitations
 
