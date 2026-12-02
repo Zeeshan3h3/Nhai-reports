@@ -1,0 +1,114 @@
+# Evaluation
+
+How well the DPR Checker reads, links and checks the NHAI sample DPR (NH-753B), measured on the
+sample itself. Every number below is reproducible with the commands in the last section.
+
+## Results at a glance
+
+| Measure | Result | How it was measured |
+|---|---|---|
+| Extraction coverage | **97.8%** of table words, **100%** of chainages on all 96 table pages | `src/audit.py`: words inside every PDF table area vs words in the CSVs |
+| Value agreement | **99.2%** (1,306 / 1,316 numbers); the 10 misses are correct values on wrapped rows | `src/evaluate.py`: every extracted number looked up on its PDF row |
+| Rows located on their page | **99.9%** (1,334 / 1,336 items with a chainage) | same |
+| Planted-error recall | **10 / 10** caught | `tests/inject_errors.py`: 10 known errors planted, full re-run |
+| Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical in both documents | `src/linker.py` |
+| Precision of findings | **pending officer review** (61 findings) | review screen verdicts → `src/evaluate.py` |
+| Run time | **75 s** for the full pipeline on a laptop (reader 60 s, report 12 s, items + linking + checks 3 s) | `tests/time_pipeline.py` |
+
+## 1. Extraction
+
+`audit.py` compares, page by page, the words pdfplumber sees inside each table area with the words
+that reached the extracted CSVs (as cell values or column names).
+
+- 16,682 table words on 96 pages, 97.8% captured.
+- No page lost a chainage. The remaining 2.2% are repeated header words on continuation pages
+  (each page repeats the table header; only the first copy is kept).
+- Page-wide border boxes (Schedule A annexes) are saved as page text, not as tables.
+
+## 2. Values
+
+`evaluate.py` takes every item with a chainage, finds the line on its PDF page that carries that
+chainage, and checks that each extracted number (span, skew, clearance, width, count, ...) appears
+on that line.
+
+- 1,306 of 1,316 numbers found on their row (99.2%).
+- All 10 misses were checked by hand: the values are correct but sit on the line above or below,
+  because the PDF row wraps (e.g. a bridge with separate LHS/RHS deck widths, or a structure name
+  split over two lines). They are a limit of the automatic check, not extraction errors.
+- One real loss found this way: where a row gives two deck widths (LHS and RHS), only the first is kept.
+
+Earlier hand checks: 12 random items (one per kind) and 11 links were compared with both PDFs.
+All 12 items matched; 9 of 11 links were right and the 2 wrong ones (culverts on the old road inside
+the realignment) led to a fix.
+
+## 3. Recall: planted errors
+
+True recall needs a list of every real error in the DPR, which nobody has. Instead, ten known errors
+were planted in a copy of the extracted data, one per check type, and the whole linking and checking
+pipeline was re-run. A case counts as caught when a new finding of the expected kind appears.
+
+| Planted error | Expected check | Caught |
+|---|---|---|
+| Table "Total" no longer equals its rows | total_row_mismatch | yes |
+| LHS + RHS ≠ total length | side_sum_mismatch | yes |
+| Length ≠ To − From | length_mismatch | yes |
+| 40 m gap between TCS segments | tcs_gap_or_overlap | yes |
+| Culvert deleted from Schedule B | existing_structure_not_covered | yes |
+| Rebuilt culvert half the existing span | opening_reduced | yes |
+| Junction type changed T → X | junction_type_changed | yes |
+| VUP vertical clearance 4.5 m (< 5.5 m) | clearance_below_standard | yes |
+| Extra box culvert vs summary count | summary_count_mismatch | yes |
+| FOB removed vs summary count | summary_count_mismatch | yes |
+
+The first run caught 6 of 10. Three misses were mistakes in the test cases themselves; one was a
+real weakness: the total-row check accepted a total if it matched *any* column sum, so a wrong total
+could hide behind another column. It now compares each total with its own column, which caught the
+planted error and added no false findings on the real data.
+
+Serial-numbering checks read the raw tables rather than the items, so they are not in this test;
+they are confirmed on real findings instead (a skipped number in the Schedule B structure summary
+and in the Schedule C sign list).
+
+## 4. Findings and precision
+
+The checks raise **61 findings** on the sample DPR: 24 Major, 27 Minor, 10 Advisory.
+
+| Family | Findings | Confidence |
+|---|---|---|
+| count (summary vs list, numbering) | 8 | high |
+| arithmetic (totals, LHS + RHS) | 2 | high |
+| completeness (no partner in the other schedule, empty appendix) | 38 | mostly medium |
+| consistency (smaller opening, junction type change) | 13 | high / medium |
+
+Confirmed by hand against the PDF text so far: both summary-count mismatches in Schedule A, the empty
+appendix page, a guard-rail row where LHS + RHS ≠ total, the retaining-wall total 3 m off the sum of
+its 259 rows, a rebuilt box culvert smaller than the existing one, and the skipped serial numbers.
+
+**Precision for all 61 findings is pending the officer review** in the review screen; this section
+will be updated with overall precision and precision per family once verdicts are recorded.
+Completeness findings are expected to be the weakest, because they depend on the existing → design
+chainage map (see limitations).
+
+## 5. Limitations
+
+- **Chainage map.** Schedule A uses existing chainage, Schedule B design chainage, and the appendix that
+  should relate them is empty in the sample. The map is rebuilt from anchors (project ends, realignment,
+  bypass, matched bridges). A local shift larger than the matching distance (60 m for culverts) can turn
+  a real match into a "not covered" finding.
+- **Drawings are not read.** Plan and profile, cross-section and road-furniture drawings are not used yet.
+- **IRC rules not yet implemented.** Compliance is checked only against limits the schedule itself states
+  (underpass clearances). Curve radius and vertical-curve checks need the limits taken from the IRC documents.
+- **Messy tables.** Schedule A utility tables (Annex III) extract with merged columns; their totals are skipped.
+  Rows with two values in one column (LHS/RHS deck widths) keep only the first.
+- **Schedules C and D** are extracted but not yet mapped to item kinds or checked, apart from numbering.
+- **One sample.** All numbers are measured on one DPR. Section mappings live in config files, so another
+  DPR mainly needs config changes, but this has not yet been tried.
+
+## Reproduce
+
+```powershell
+python src/audit.py              # extraction coverage
+python tests/inject_errors.py    # planted-error recall
+python tests/time_pipeline.py    # run time
+python src/evaluate.py           # collects everything into out/eval/evaluation.json
+```

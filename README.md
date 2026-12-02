@@ -48,6 +48,7 @@ data/ PDFs, Excel
    ▼  Phase 4  src/checks.py     checks → findings               → out/findings/findings.json
    ▼  Phase 5  src/report.py     evidence crops + Excel workbook → out/crops/*.png, DPR_review_findings.xlsx
    ▼  Phase 6  src/app.py        Streamlit review screen         → out/findings/verdicts.csv
+   ▼  Phase 7  src/evaluate.py   accuracy, recall, run time      → out/eval/evaluation.json, docs/evaluation.md
 ```
 
 Everything runs locally on a laptop. No GPU, no cloud LLM: no project data leaves the machine.
@@ -66,6 +67,9 @@ python src/linker.py        # Phase 3
 python src/checks.py        # Phase 4
 python src/report.py        # Phase 5
 streamlit run src/app.py    # Phase 6: review screen at http://localhost:8501
+python tests/inject_errors.py   # Phase 7: planted-error recall test
+python tests/time_pipeline.py   # Phase 7: run time per phase
+python src/evaluate.py          # Phase 7: all accuracy numbers -> out/eval/evaluation.json
 ```
 
 Open `out/findings/DPR_review_findings.xlsx`: a Summary sheet, the Findings sheet (with an officer
@@ -79,7 +83,9 @@ config/    sections.yaml  which schedule section holds which kind of item
            synonyms.yaml  column-name roles (chainage, span, skew, ...) and value aliases
            linking.yaml   which kinds can be the same item, distance tolerances
            checks.yaml    severity per check, summary-to-list mapping, tolerances
-src/       reader.py  audit.py  items.py  linker.py  checks.py  report.py  app.py  peek.py
+src/       reader.py  audit.py  items.py  linker.py  checks.py  report.py  app.py  evaluate.py  peek.py
+tests/     inject_errors.py (planted-error recall)  time_pipeline.py (run time)
+docs/      evaluation.md (results, method, limitations)
 data/      input files (git-ignored)
 out/       generated output (git-ignored)
 ```
@@ -165,6 +171,24 @@ medium confidence because they depend on the chainage map.
 - Export of the findings confirmed as true as an Excel observation list.
 - Tested by clicking through in a browser: row selection, map selection, verdict saving and export.
 
+### Phase 7 – evaluation (`src/evaluate.py`, `tests/`, `docs/evaluation.md`)
+
+| Measure | Result on the sample DPR |
+|---|---|
+| Extraction coverage | 97.8% of table words, 100% of chainages (96 pages) |
+| Value agreement | 99.2% of extracted numbers found on their PDF row (misses are correct values on wrapped rows) |
+| Planted-error recall | 10 / 10 known errors caught |
+| Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical |
+| Run time | ~75 s for the full pipeline on a laptop |
+| Precision | pending officer review of the 61 findings in the review screen |
+
+- `evaluate.py` looks up every extracted number on its PDF row automatically, and reads precision
+  from the officer verdicts.
+- `inject_errors.py` plants 10 known errors (wrong total, deleted culvert, smaller span, low clearance,
+  ...), re-runs linking and all checks, and reports which are caught. Its first run exposed a real
+  weakness (a wrong total could match another column's sum), which is fixed.
+- Full write-up, method and limitations: [docs/evaluation.md](docs/evaluation.md).
+
 ---
 
 ## What is left
@@ -175,7 +199,7 @@ medium confidence because they depend on the chainage map.
 | 3 / 4 | Link more documents: DPR main report structure tables, PATSC slides, cost estimate (Excel), Schedule C facilities | to do |
 | 4 | Cost-estimate arithmetic (abstracts = sum of items; PATSC cost = estimate) | to do |
 | 6 | Review screen: observation letter in Word format; open the PDF page from the evidence | optional extras |
-| 7 | Hand-verify every finding, report precision and extraction coverage, list limitations | to do |
+| 7 | Record officer verdicts for all 61 findings and report precision (overall and per family) | in progress – measurement built, review pending |
 | 8 | Concept note, technical documentation, demo video, sample outputs, packaged code | to do |
 | later | Optional local LLM (Ollama) to word observations, never to add facts; reading drawings (plan & profile) | stretch |
 

@@ -389,13 +389,20 @@ def check_total_rows(items, totals, **_):
         def total_of(attr):
             return sum(num(r["attrs"].get(attr)) or 0 for r in rows)
         sums = {k: total_of(k) for k in ("length_lhs", "length_rhs", "total_length", "length")}
-        candidates = set(sums.values()) | {sums["length_lhs"] + sums["length_rhs"]}
+        both_sides = sums["length_lhs"] + sums["length_rhs"]
         for key, raw in values.items():
             stated = num(raw)
             if key not in ("length", "length_lhs", "length_rhs", "total_length") or stated is None:
                 continue
-            target = sums.get(key, None)
-            pool = candidates if target is None or "sub" not in label.lower() else {target}
+            # A total is compared with its own column. Only where that column is empty in the rows
+            # (the total cell sits under a merged header) do the other column sums count.
+            if sums[key]:
+                pool = {sums[key]}
+                if key == "length_lhs" and "sub" not in label.lower():
+                    # a grand-total cell merged across LHS + RHS (and the Total column)
+                    pool |= {both_sides, sums["total_length"]}
+            else:
+                pool = {v for v in sums.values() if v} | {both_sides}
             if key == "length" and t["kind"] == "project_segment":
                 pool = {round(total_of("length"), 3)}
                 if any(abs(stated - p) <= 0.002 for p in pool):
@@ -450,18 +457,25 @@ CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_ju
           check_clearances]
 
 
-def main() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    items, nodes, mentions, totals, index = load()
+def run_checks(items, nodes, mentions, totals, index, verbose: bool = False) -> list[dict]:
+    """Run every check and return the findings, sorted and numbered."""
     context = dict(items=items, nodes=nodes, mentions=mentions, totals=totals, index=index)
     findings = []
     for check in CHECKS:
         found = check(**context)
-        print(f"  {check.__name__:28} {len(found)}")
+        if verbose:
+            print(f"  {check.__name__:28} {len(found)}")
         findings += found
     findings.sort(key=lambda f: (SEV_ORDER[f["severity"]], f["chainage"] if f["chainage"] is not None else 1e9))
     for n, f in enumerate(findings, start=1):
         f["finding_id"] = f"F{n:03d}"
+    return findings
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    items, nodes, mentions, totals, index = load()
+    findings = run_checks(items, nodes, mentions, totals, index, verbose=True)
 
     (OUT / "findings.json").write_text(json.dumps(findings, indent=2, ensure_ascii=False), encoding="utf-8")
     fields = ["finding_id", "severity", "confidence", "family", "check", "title", "detail", "evidence",

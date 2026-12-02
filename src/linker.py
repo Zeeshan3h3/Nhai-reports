@@ -185,11 +185,9 @@ def match_segments(name: str, spec: dict, items: list[dict]):
 
 # ---------------------------------------------------------------- run
 
-def main() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    items = load_items()
+def build_graph(items: list[dict]):
+    """Chainage map + links for a list of items. Returns (cmap, extra_anchors, nodes, mentions)."""
     by_id = {i["item_id"]: i for i in items}
-
     anchors, old_road = base_anchors(items)
     cmap = ChainageMap(anchors)
     # refine: bridges that link closely become extra anchors, then everything is matched again
@@ -216,6 +214,12 @@ def main() -> None:
                                  "kind": i["kind"], "tag": i["tag"], "ch_basis": i["ch_basis"],
                                  "ch_raw": i["ch_start"], "ch_design": design_ch(i, cmap), "page": i["page"],
                                  "section": i["section"], "attrs": json.dumps(i["attrs"], ensure_ascii=False)})
+    return cmap, extra, nodes, mentions
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    cmap, extra, nodes, mentions = build_graph(load_items())
 
     with open(OUT / "chainage_map.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
