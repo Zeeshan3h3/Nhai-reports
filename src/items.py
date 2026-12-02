@@ -49,7 +49,10 @@ def parse_chainage(text: str) -> tuple[float | None, str | None]:
     return None, None
 
 
-def parse_value(text: str):
+TYPE_ROLES = ("culvert_type", "junction_type", "crossing_type", "junction_category", "type_of_structure")
+
+
+def parse_value(text: str, role: str = ""):
     """'7.0' -> 7.0, '15o' -> 15.0, '-' -> None, 'Balancing' -> 'Balancing'."""
     text = (text or "").strip()
     if text in ("", "-", "--", "—", "NA", "N/A"):
@@ -58,7 +61,9 @@ def parse_value(text: str):
         rest = text[m.end():].strip().lower()
         if rest in ("", "o", "°", "deg", "m", "mm", "km", "%"):
             return float(m.group(0))
-    return VALUE_NAMES.get(text.lower(), text)
+    # short forms ("BC", "T") are only expanded in type columns: "BC" is a box culvert there,
+    # but Bituminous Concrete in a pavement table
+    return VALUE_NAMES.get(text.lower(), text) if role in TYPE_ROLES else text
 
 
 def column_roles(header: list[str]) -> list[tuple[str, str | None]]:
@@ -176,7 +181,7 @@ def build_items():
                     if isinstance(parse_value(value), float):  # a single size: "Span/Dia (m)" = 1.2
                         attrs["span"] = parse_value(value)
                         continue
-                attrs[role] = parse_value(value)
+                attrs[role] = parse_value(value, role.rstrip("_0123456789"))
             for other, slots in found.items():
                 if other != basis:  # e.g. the existing chainage of a realignment
                     attrs[f"{other}_from"] = slots.get("from")

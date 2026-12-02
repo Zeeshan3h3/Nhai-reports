@@ -147,7 +147,7 @@ Python venv, folder structure, `.gitignore` that keeps the sample data out of gi
 | compliance | underpass clearances vs Schedule B §2.6.2; IRC:SP:84 design speed (vs the Schedule D deviation list), minimum radius, gradients; vertical-curve K vs the DPR's stated minimum |
 | data integrity | formula-error cells (#REF!, #N/A, ...) in the DPR spreadsheets; curve data not stated |
 
-On the sample DPR: **106 findings** (4 Critical, 61 Major, 30 Minor, 11 Advisory). Count, arithmetic, numbering
+On the sample DPR: **108 findings** (4 Critical, 63 Major, 30 Minor, 11 Advisory). Count, arithmetic, numbering
 and empty-appendix findings were confirmed by hand against the PDF text. Completeness findings are
 medium confidence because they depend on the chainage map.
 
@@ -179,6 +179,14 @@ medium confidence because they depend on the chainage map.
 - Not run yet: profile grades vs curve report – the drawings carry separate LHS and RHS profiles, the
   curve report one profile; pipe culverts are drawn as symbols without text.
 
+### Stage B – pavement across documents (`src/reports.py`, `src/drawings.py`)
+- Pavement design report: Table 9-1 (flexible) and 9-2 (rigid) crust, design traffic (75 MSA), design CBR.
+- Cross-section drawings: layer callouts on all 19 TCS sheets.
+- Check: Schedule B §5.3 minimum crust vs the design report vs the drawings, layer by layer. Finds BC
+  50 mm in Schedule B vs 40 mm in the design and on every drawing, and rigid GSB 300 vs 200 mm.
+- Fixed: short forms like "BC" are expanded only in type columns (it is Bituminous Concrete in a pavement table).
+- Still open: widths from drawing dimensions; design traffic vs the traffic survey.
+
 ### Phase 5 – evidence and export (`src/report.py`)
 - Locates each cited value on its PDF page (chainage, label or number; serial numbers as whole
   words only) and renders a crop with the row highlighted. 76 of 76 evidence items located.
@@ -207,7 +215,7 @@ medium confidence because they depend on the chainage map.
 |---|---|
 | Extraction coverage | 97.8% of table words, 100% of chainages (96 pages) |
 | Value agreement | 99.2% of extracted numbers found on their PDF row (misses are correct values on wrapped rows) |
-| Planted-error recall | 16 / 16 known errors caught (incl. IRC/alignment and drawing cases) |
+| Planted-error recall | 17 / 17 known errors caught (schedule, IRC/alignment, drawing and pavement cases) |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical |
 | Run time | ~75 s for the full pipeline on a laptop |
 | Precision | pending officer review of the 106 findings in the review screen |

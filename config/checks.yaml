@@ -38,6 +38,7 @@ severity:
   drawing_culvert_mismatch: Major
   drawing_culvert_not_in_schedule: Major
   schedule_culvert_not_drawn: Major
+  pavement_layers_differ: Major
 
 # Two stretches closer than this (m) are treated as one; uncovered bits shorter than this are ignored.
 speed_stretch_tolerance_m: 50

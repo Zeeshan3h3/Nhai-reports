@@ -149,6 +149,12 @@ def culvert_size_differs(items, nodes):
     return f"{i['item_id']}: Schedule B span +1 m (drawing label unchanged)"
 
 
+def pavement_layer_differs(items, nodes):
+    i = next(x for x in items if x["kind"] == "pavement_layer" and x["attrs"].get("pavement_composition") == "DBM")
+    i["attrs"]["minimum_crust_thickness_mm"] = 60.0
+    return f"{i['item_id']}: Schedule B DBM 50 -> 60 mm (design and drawings unchanged)"
+
+
 CASES = [
     ("Wrong table total", "total_row_mismatch", wrong_total),
     ("LHS + RHS ≠ total", "side_sum_mismatch", side_sum),
@@ -166,6 +172,7 @@ CASES = [
     ("Vertical curve K below stated minimum", "k_below_stated_minimum", short_vertical_curve),
     ("Drawing: curve box differs from curve report", "drawing_vs_curve_report", drawing_radius_differs),
     ("Drawing: culvert size differs from Schedule B", "drawing_culvert_mismatch", culvert_size_differs),
+    ("Pavement layer differs from design", "pavement_layers_differ", pavement_layer_differs),
 ]
 ALIGNMENT_CASES = {tight_radius, steep_grade, unlisted_low_speed, short_vertical_curve, drawing_radius_differs}
 

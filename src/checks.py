@@ -778,6 +778,66 @@ def check_profile_culverts(items, **_):
     return out
 
 
+def check_pavement_layers(items, **_):
+    """Stage B: main-carriageway crust in Schedule B vs the pavement design report vs the TCS drawings."""
+    import drawings
+    import reports
+    design = reports.pavement_design()
+    sched = defaultdict(dict)  # source file -> {layer: (mm, item)}
+    for i in items:
+        if i["kind"] == "pavement_layer" and i["tag"] == "main_carriageway":
+            layer = i["attrs"].get("pavement_composition")
+            mm = num(i["attrs"].get("minimum_crust_thickness_mm"))
+            if layer and mm is not None:
+                sched[i["source_file"]][layer] = (mm, i)
+    sched_flex = next((v for v in sched.values() if "BC" in v), {})
+    sched_rigid = next((v for v in sched.values() if "PQC" in v), {})
+    drawn = [t for t in drawings.tcs_layers()]
+    out = []
+
+    def compare(kind, schedule, report_part, drawing_layers):
+        if not schedule or not report_part:
+            return
+        diffs, evidence = [], []
+        for layer, (s_mm, item) in schedule.items():
+            r_mm = report_part["layers"].get(layer)
+            d_vals = sorted({t["layers"][layer] for t in drawing_layers if layer in t["layers"]})
+            sources = {"Schedule B": s_mm, report_part["table"]: r_mm}
+            if d_vals:
+                sources["TCS drawings"] = d_vals[0] if len(d_vals) == 1 else "/".join(f"{v:g}" for v in d_vals)
+            values = {v for v in sources.values() if v is not None}
+            if len(values) > 1:
+                diffs.append(f"{layer}: " + ", ".join(f"{k} {v:g} mm" if isinstance(v, float) else f"{k} {v} mm"
+                                                      for k, v in sources.items() if v is not None))
+                if not evidence:
+                    evidence.append(ev(item, f"Schedule B minimum {layer} {s_mm:g} mm"))
+        if not diffs:
+            return
+        rp = {"doc": "pavRPT", "page": report_part["page"], "section": report_part["table"], "table_title": "",
+              "item_id": report_part["table"], "ch_start": None, "ch_basis": ""}
+        evidence.append({**ev(rp, f"{report_part['table']} proposed crust"),
+                         "search": f"{report_part['table']} Proposed"})
+        if drawing_layers:
+            t = drawing_layers[0]
+            dw = {"doc": "tcsDWG", "page": t["page"], "section": t["tcs"], "table_title": "", "item_id": t["tcs"],
+                  "ch_start": None, "ch_basis": ""}
+            first = next(iter(diffs)).split(":")[0]
+            evidence.append({**ev(dw, f"{t['tcs']} layer callouts"), "search": f"{t['layers'].get(first, 0):g} mm"})
+        out.append(finding(
+            "pavement_layers_differ", "consistency",
+            f"Main carriageway {kind} pavement: layer thickness differs between Schedule B and the design ({len(diffs)} layer{'s' if len(diffs) > 1 else ''})",
+            "The contract (Schedule B §5.3, minimum crust thickness), the pavement design report and the cross-section "
+            "drawings do not give the same crust: " + "; ".join(diffs) + ". Where Schedule B demands more than the design, "
+            "the contract and the costed design disagree.",
+            evidence, "Schedule B must carry the crust that the pavement design adopts (and the drawings show)",
+            "Align Schedule B §5.3 with the adopted design, or revise the design and drawings to the Schedule B minimum."))
+
+    flexible_drawings = [{**t, "layers": {k: v for k, v in t["layers"].items() if k not in ("PQC", "DLC")}} for t in drawn]
+    compare("flexible", sched_flex, design.get("flexible"), flexible_drawings)
+    compare("rigid", sched_rigid, design.get("rigid"), [])
+    return out
+
+
 def check_gradients(alignment, **_):
     out, rule = [], IRC["gradient"]
     points = [p for p in alignment["vertical"] if isinstance(p["grade_out"], (int, float))]
@@ -892,7 +952,7 @@ def check_curve_data_stated(alignment, **_):
 CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_junction_types, check_unlinked,
           check_empty_appendix, check_tcs_coverage, check_range_lengths, check_side_sums, check_total_rows,
           check_clearances, check_design_speed, check_horizontal_radius, check_gradients, check_vertical_k,
-          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts]
+          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers]
 # check_profile_grades is not run: the drawings show separate LHS and RHS profiles (two
 # 'VERTICAL ALIGNMENT' bands) while the curve report has one profile, so the comparison
 # needs the band that the curve report describes before it can be trusted.

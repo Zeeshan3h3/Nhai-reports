@@ -158,6 +158,39 @@ def profile_items(refresh: bool = False) -> dict:
     return result
 
 
+LAYER = re.compile(r"(\d+)\s*mm\s*(REINFORCED WMM|WMM|DBM|BC|SDBC|GSB|PQC|DLC|SUBGRADE)")
+LAYER_NAMES = {"REINFORCED WMM": "Reinforced WMM", "WMM": "WMM", "DBM": "DBM", "BC": "BC", "SDBC": "SDBC",
+               "GSB": "GSB", "PQC": "PQC", "DLC": "DLC", "SUBGRADE": "Subgrade"}
+
+
+def tcs_layers() -> list[dict]:
+    """Pavement layers called out on each typical cross-section sheet.
+
+    Only the first callout of each layer is kept per sheet (main carriageway; the same callouts repeat
+    for the other carriageway). A '300mm SUBGRADE' under the earthen shoulder is a separate callout and
+    is ignored in favour of the main carriageway subgrade (the thicker one).
+    """
+    out = []
+    with pymupdf.open(DRAWINGS["tcsDWG"]) as doc:
+        for page_no, page in enumerate(doc, start=1):
+            text = page.get_text()
+            name = re.search(r"TCS-\s?(\d+[A-Z]?)", text)
+            if not name:
+                continue
+            layers: dict[str, float] = {}
+            for m in LAYER.finditer(text):
+                layer = LAYER_NAMES[m.group(2)]
+                mm = float(m.group(1))
+                if layer == "Subgrade":
+                    layers[layer] = max(layers.get(layer, 0), mm)
+                else:
+                    layers.setdefault(layer, mm)
+            if layers:
+                out.append({"source": "tcsDWG", "page": page_no, "tcs": f"TCS-{name.group(1)}",
+                            "rigid": "PQC" in layers, "layers": layers})
+    return out
+
+
 if __name__ == "__main__":
     boxes = hip_boxes(refresh=True)
     print(f"{len(boxes)} curve boxes on the plan & profile sheets")
