@@ -1,0 +1,41 @@
+# Column roles: the first pattern that matches a column header (lower-cased)
+# gives that column its standard name. Order matters: specific before general.
+# Headers that match nothing keep a cleaned version of their own name.
+
+columns:
+  - {role: serial, pattern: '^(sr|s)\.?\s*no'}
+  - {role: chainage_from, pattern: 'chainage.*from|^from|stretch.*from|from \(km\)'}
+  - {role: chainage_to, pattern: '^to( \(\d\))?$|^to \(km\)'}
+  - {role: chainage, pattern: 'chainage|location \(km\)|location at km|^location$'}
+  - {role: tcs, pattern: 'tcs no'}
+  - {role: span_nos, pattern: 'arrangement nos|^nos\.?$|span arrangement nos'}
+  - {role: span_arrangement, pattern: 'span arrangement|clear span|span/\s*opening|span/dia'}
+  - {role: span, pattern: '^span|span length|span \(m\)'}
+  - {role: skew, pattern: 'skew'}
+  - {role: vertical_clearance, pattern: 'vertical clearance|vertical'}
+  - {role: horizontal_clearance, pattern: 'horizontal clearance'}
+  - {role: crossing_type, pattern: 'crossing type|type of crossing|name of crossing'}
+  - {role: culvert_type, pattern: 'culvert type'}
+  - {role: junction_type, pattern: 'junction type|^type$'}
+  - {role: leads_left, pattern: 'leads to left'}
+  - {role: leads_right, pattern: '^right$'}
+  - {role: length_lhs, pattern: 'length.*lhs|^lhs$'}
+  - {role: length_rhs, pattern: '^rhs$'}
+  - {role: total_length, pattern: 'total length|^total \(m\)'}
+  - {role: length, pattern: 'length'}
+  - {role: width, pattern: 'width'}
+  - {role: height, pattern: 'height'}
+  - {role: side, pattern: '^side|sid e|lhs/ rhs'}
+  - {role: remarks, pattern: 'remark'}
+  - {role: description, pattern: 'description'}
+  - {role: name, pattern: 'name of|river|structure$'}
+  - {role: count, pattern: 'total numbers|number'}
+
+# Short forms that mean the same thing, applied to cell text.
+values:
+  box_culvert: ['box culvert', 'bc']
+  pipe_culvert: ['pipe culvert', 'hpc', 'hume pipe culvert']
+  slab_culvert: ['slab culvert']
+  t_junction: ['t', 't-junction', 't junction']
+  y_junction: ['y', 'y-junction', 'y junction']
+  cross_junction: ['x', 'cross junction', '+']

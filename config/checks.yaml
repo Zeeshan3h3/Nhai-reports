@@ -1,0 +1,63 @@
+# Check engine settings: which checks run, how severe each finding is, and
+# the small lookup tables the checks need. Severity scale:
+#   Critical - affects approval, safety or cost
+#   Major    - a real inconsistency or omission an officer must resolve
+#   Minor    - numbering, naming or arithmetic slips with little effect
+#   Advisory - worth a look; may be intended
+
+severity:
+  summary_count_mismatch: Major
+  serial_numbering: Minor
+  opening_reduced: Major
+  junction_type_changed: Advisory
+  existing_structure_not_covered: Major
+  existing_junction_not_covered: Minor
+  rebuild_without_existing: Minor
+  empty_appendix: Major
+  tcs_gap_or_overlap: Major
+  length_mismatch: Minor
+  side_sum_mismatch: Minor
+  total_row_mismatch: Minor
+  clearance_below_standard: Critical
+
+# How long a range must be off before it is reported (metres).
+length_tolerance_m: 1.0
+
+# Summary tables -> the item lists they count.
+# match: {kind: [...], attr: {name: value}}  (attr narrows by an attribute value)
+summaries:
+  schB:
+    Flyover: {kind: [flyover]}
+    Major Bridge: {kind: [major_bridge]}
+    Minor Bridge: {kind: [minor_bridge]}
+    Canal Syphon: {kind: [canal_syphon]}
+    ROB: {kind: [rob]}
+    VUP: {kind: [vup]}
+    LVUP: {kind: [lvup]}
+    SVUP: {kind: [svup]}
+    Box Culverts: {kind: [box_culvert]}
+    Pipe Culverts: {kind: [pipe_culvert]}
+    PUP: {kind: [pup]}
+    FOB: {kind: [fob]}
+  schA:
+    No. of Major Bridges: {kind: [major_bridge]}
+    No. of Railway Over Bridges: {kind: [rob]}
+    No. of Grade Separators: {kind: [grade_separator]}
+    No. of Minor Bridges: {kind: [minor_bridge]}
+    No. of Vehicular and Non-Vehicular Underpasses: {kind: [underpass]}
+    No. of Box Culverts: {kind: [culvert], attr: {culvert_type: box_culvert}}
+    No. of Pipe Culverts: {kind: [culvert], attr: {culvert_type: pipe_culvert}}
+    No. of Slab Culverts: {kind: [culvert], attr: {culvert_type: slab_culvert}}
+
+# Schedule B 2.6.2 sets minimum clearances per underpass type; each underpass is checked against it.
+clearance_standard:
+  vup: Vehicular Underpass (VUP)
+  lvup: Light Vehicular Underpass (LVUP)
+  svup: Smaller Vehicular Underpass (SVUP)
+
+# Tables whose columns extract badly (merged headers), so their totals are not checked yet.
+skip_total_kinds: [utility_electrical, utility_water, utility_gas]
+
+# Item kinds whose "length" column is the chainage range length.
+range_length_kinds: [tcs_segment, retaining_wall, breast_wall, land_use, row_width, carriageway_segment,
+                     work_zone, overlay, nalla_realignment, project_segment, realignment, bypass]

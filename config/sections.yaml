@@ -1,0 +1,99 @@
+# Which schedule table holds which kind of item.
+#
+# Each rule matches on doc + section, optionally narrowed by words in the
+# table title (title) or the section heading (section_title), case-insensitive.
+# The first matching rule wins.
+# basis = the chainage basis to assume when the column header does not say
+# "Existing" or "Design".  Tables with no matching rule are listed as
+# unmapped by items.py, never silently dropped.
+
+defaults:
+  schA: existing
+  schB: design
+  schC: design
+  schD: design
+  tcsS: design
+
+rules:
+  # ---------------- Schedule A: the existing site ----------------
+  # Annex III (utilities) restarts its numbering at 1, so those rules match on the section heading text.
+  - {doc: schA, section: "1", section_title: "Electrical", kind: utility_electrical}
+  - {doc: schA, section: "2", section_title: "Public Health", kind: utility_water}
+  - {doc: schA, section: "3", section_title: "GAS", kind: utility_gas}
+  - {doc: schA, section: "1", title: "Project Highway", kind: project_segment}
+  - {doc: schA, section: "1", title: "connecting road", kind: junction}
+  - {doc: schA, section: "2", title: "Built-up", kind: built_up}
+  - {doc: schA, section: "2", kind: land_use}
+  - {doc: schA, section: "3", kind: carriageway_segment}
+  - {doc: schA, section: "4", kind: major_bridge}
+  - {doc: schA, section: "5", kind: rob}
+  - {doc: schA, section: "6", kind: grade_separator}
+  - {doc: schA, section: "7", kind: underpass}
+  - {doc: schA, section: "8", kind: minor_bridge}
+  - {doc: schA, section: "9", kind: culvert}
+  - {doc: schA, section: "10", kind: structure_count}
+  - {doc: schA, section: "11", kind: bus_bay}
+  - {doc: schA, section: "14", kind: toll_plaza}
+  - {doc: schA, section: "Annexure-II", kind: row_width}
+
+  # ---------------- Schedule B: what must be built ----------------
+  - {doc: schB, section: "2.3.1", kind: geometric_deficiency}
+  - {doc: schB, section: "2.3.3", kind: realignment}
+  - {doc: schB, section: "2.3.4", kind: bypass}
+  - {doc: schB, section: "2.6.2", kind: underpass_clearance_standard}
+  - {doc: schB, section: "2.8.2", kind: service_road}
+  - {doc: schB, section: "2.8.4", kind: slip_road}
+  - {doc: schB, section: "2.8.5", kind: separator}
+  - {doc: schB, section: "2.9.1", kind: vop}
+  - {doc: schB, section: "2.9.2", kind: vup}
+  - {doc: schB, section: "2.9.3", kind: lvup}
+  - {doc: schB, section: "2.9.4", kind: svup}
+  - {doc: schB, section: "2.9.5", kind: pup}
+  - {doc: schB, section: "2.9.6", kind: interchange}
+  - {doc: schB, section: "2.9.7", kind: ramp}
+  - {doc: schB, section: "2.9.8", kind: flyover}
+  - {doc: schB, section: "2.10", kind: tcs_segment}
+  - {doc: schB, section: "3.1.1", kind: junction, tag: major}
+  - {doc: schB, section: "3.1.2", kind: junction, tag: minor}
+  - {doc: schB, section: "3.2", kind: junction, tag: below_grade_separator}
+  - {doc: schB, section: "5.3.1", kind: pavement_layer, tag: main_carriageway}
+  - {doc: schB, section: "5.3.3", kind: pavement_layer, tag: toll_plaza}
+  - {doc: schB, section: "5.4", kind: pavement_reconstruction}
+  - {doc: schB, section: "5.5", kind: overlay}
+  - {doc: schB, section: "6.1", kind: drain, tag: rcc_drain_cum_footpath}
+  - {doc: schB, section: "6.2", kind: drain, tag: lined_unlined}
+  - {doc: schB, section: "6.3", kind: drain, tag: median}
+  - {doc: schB, section: "7.1.3", kind: structure_footpath}
+  - {doc: schB, section: "7.2.2", kind: pipe_culvert, tag: new_or_reconstruction}
+  - {doc: schB, section: "7.2.3", kind: pipe_culvert, tag: widening}
+  - {doc: schB, section: "7.2.5", kind: box_culvert, tag: new}
+  - {doc: schB, section: "7.2.6", kind: box_culvert, tag: widening}
+  - {doc: schB, section: "7.2.7", kind: crossroad_culvert}
+  - {doc: schB, section: "7.2.8", kind: box_culvert, tag: reconstruction}
+  - {doc: schB, section: "7.3.1", title: "Minor Bridge", kind: minor_bridge, tag: reconstruction}
+  - {doc: schB, section: "7.3.1", title: "Major Bridge", kind: major_bridge, tag: reconstruction}
+  - {doc: schB, section: "7.3.1", title: "Canal Syphon", kind: canal_syphon, tag: reconstruction}
+  - {doc: schB, section: "7.3.2", title: "Major Bridges", kind: major_bridge, tag: new}
+  - {doc: schB, section: "7.3.2", title: "Minor Bridges", kind: minor_bridge, tag: new}
+  - {doc: schB, section: "7.3.3", kind: bridge_railing_replacement}
+  - {doc: schB, section: "7.3.4", kind: bridge_rehabilitation}
+  - {doc: schB, section: "7.3.5", kind: marine_structure}
+  - {doc: schB, section: "7.4.2", kind: rob}
+  - {doc: schB, section: "7.4.3", kind: rub}
+  - {doc: schB, section: "7.6", kind: fob}
+  - {doc: schB, section: "7.7", kind: structure_count}
+  - {doc: schB, section: "8.4", title: "Double-faced", kind: safety_barrier, tag: concrete_double_median}
+  - {doc: schB, section: "8.4", title: "Concrete single", kind: safety_barrier, tag: concrete_single}
+  - {doc: schB, section: "8.4", title: "Median", kind: safety_barrier, tag: median_metal}
+  - {doc: schB, section: "8.4", title: "Shoulders", kind: safety_barrier, tag: shoulder_metal}
+  - {doc: schB, section: "8.4", title: "Pedestrian", kind: pedestrian_guard_rail}
+  - {doc: schB, section: "10.1", kind: hazard_location_barrier}
+  - {doc: schB, section: "11", title: "Retaining", kind: retaining_wall}
+  - {doc: schB, section: "11", title: "Breast", kind: breast_wall}
+  - {doc: schB, section: "11", title: "Reinforced Soil", kind: rs_wall}
+  - {doc: schB, section: "12", kind: open_well}
+  - {doc: schB, section: "13", kind: nalla_realignment}
+  - {doc: schB, section: "15", kind: work_zone}
+
+  # ---------------- TCS schedule file (separate PDF, one table) ----------------
+  - {doc: tcsS, section: "", kind: tcs_segment, tag: tcs_schedule_file}

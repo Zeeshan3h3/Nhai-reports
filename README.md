@@ -1,0 +1,183 @@
+# DPR Checker
+
+An AI-assisted reviewer for National Highway **Detailed Project Reports (DPRs)**, built for the
+**NHAI Innovation Hackathon 8.0** (submission deadline 7 Dec 2026, 11:00).
+
+It reads a DPR package (technical schedules, TCS schedule, reports, drawings, spreadsheets), links
+every structure, junction and road segment across documents by chainage, runs automated checks,
+and produces **severity-ranked findings with page-level evidence** for the reviewing officer.
+Every finding is machine-generated and marked for officer review: the tool assists, it does not decide.
+
+> **Data notice.** The NHAI sample DPR is provided for the hackathon only and must not be shared.
+> It is **not** in this repository: `data/` (input PDFs/Excel) and `out/` (everything extracted
+> from them) are git-ignored. Put your own copy of the sample files in `data/` to run the pipeline.
+
+---
+
+## What the ideal output looks like
+
+The goal is what an appraisal officer would want on their desk:
+
+| Field | Example (illustrative) |
+|---|---|
+| ID / severity | F024 · Major |
+| Finding | Summary table says *N* minor bridges, the detailed list has *N+1* |
+| Evidence | Schedule A p.10 §10 (summary) and p.7 §8 (list), with a highlighted crop of each |
+| Requirement | Summary counts must match the lists they summarise |
+| Suggested action | Reconcile the count with the list; correct whichever is wrong |
+| Status | Machine-generated, high confidence – for officer review |
+
+The end product (the hackathon target) is:
+
+1. A **universal reader** that pulls every table and value from any DPR, keeping document, page and position.
+2. A **project graph**: one node per real-world item, linking all its mentions across documents by chainage.
+3. A **rule library**: IRC / MoRTH / NHAI requirements written as checkable rules, each citing its clause.
+4. A **check engine** that generates consistency, completeness, coverage, arithmetic and compliance checks from the data.
+5. A **review screen**: findings on a chainage strip map, evidence side by side, accept/reject, export of the observation letter.
+
+---
+
+## Pipeline
+
+```
+data/ PDFs, Excel
+   │
+   ▼  Phase 1  src/reader.py     tables + page provenance       → out/raw/*.csv, index.csv
+   ▼  Phase 2  src/items.py      clean items (kind, chainage)    → out/items/items.csv
+   ▼  Phase 3  src/linker.py     chainage map + cross-doc links  → out/graph/nodes.csv, mentions.csv
+   ▼  Phase 4  src/checks.py     checks → findings               → out/findings/findings.json
+   ▼  Phase 5  src/report.py     evidence crops + Excel workbook → out/crops/*.png, DPR_review_findings.xlsx
+   ▼  Phase 6  (to do)           Streamlit review screen
+```
+
+Everything runs locally on a laptop. No GPU, no cloud LLM: no project data leaves the machine.
+
+### Run it
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+# copy the NHAI sample files into data/schedules, data/tcs, data/reports, data/drawings, data/patsc
+python src/reader.py        # Phase 1 (python src/reader.py tcsS  re-reads one document only)
+python src/audit.py         # optional: extraction coverage audit
+python src/items.py         # Phase 2
+python src/linker.py        # Phase 3
+python src/checks.py        # Phase 4
+python src/report.py        # Phase 5
+```
+
+Open `out/findings/DPR_review_findings.xlsx`: a Summary sheet, the Findings sheet (with an officer
+verdict dropdown and evidence image links) and a "How to verify" sheet. Precision is computed
+automatically from the verdicts.
+
+### Folder layout
+
+```
+config/    sections.yaml  which schedule section holds which kind of item
+           synonyms.yaml  column-name roles (chainage, span, skew, ...) and value aliases
+           linking.yaml   which kinds can be the same item, distance tolerances
+           checks.yaml    severity per check, summary-to-list mapping, tolerances
+src/       reader.py  audit.py  items.py  linker.py  checks.py  report.py  peek.py
+data/      input files (git-ignored)
+out/       generated output (git-ignored)
+```
+
+Nothing is hard-coded to one project: section mappings, tolerances and severities live in `config/`,
+so another DPR needs config changes, not code changes.
+
+---
+
+## What is done
+
+### Phase 0 – setup
+Python venv, folder structure, `.gitignore` that keeps the sample data out of git.
+
+### Phase 1 – reader (`src/reader.py`, `src/audit.py`)
+- Extracts every table from Schedules A–D and the TCS schedule with pdfplumber, tagging each with
+  its section number, section title and table caption.
+- Merges multi-row headers and attaches each label to the nearest data column (labels in these PDFs
+  sit one or two columns away from their data).
+- Stitches tables that continue across pages; starts a new table when the serial number restarts at 1.
+- Keeps three table types: numbered data rows, label rows (e.g. pavement layers) and note tables
+  (a header plus one sentence). Page-wide border boxes are saved as page text instead.
+- `audit.py` compares the words inside every PDF table area with what reached the CSVs:
+  ~98% of table words captured, and **every chainage on every page** captured. Remaining losses are
+  repeated header words on continuation pages.
+
+### Phase 2 – items (`src/items.py`)
+- Turns ~120 raw tables into ~1,400 clean items with a standard shape: `kind`, `tag`,
+  `ch_start`/`ch_end` in metres, chainage basis (design or existing, decided per column), standard
+  attribute names (span, skew, clearance, width, lengths...), and the source doc/page/section.
+- Parses chainages (`125+270` → 125270 m), span arrangements (`2 x 7.0` → nos 2, span 7.0) and
+  units; joins wrapped remark lines to their row; keeps "Total" rows separately for arithmetic checks.
+- Writes data-quality notes (odd chainage formats, rows without chainage, "Nil" tables) and lists
+  every table that no config rule covers, so nothing is dropped silently.
+- Spot check: 12 random items, one per kind, all match the PDF.
+
+### Phase 3 – linking (`src/linker.py`)
+- **Existing → design chainage map.** Schedule A uses existing chainage, Schedule B design chainage.
+  The map is built piecewise from anchors the schedules give (project ends, realignment, bypass),
+  then refined with bridges that match exactly; the offset varies smoothly along the road.
+- Links Schedule A items to Schedule B items of compatible kinds (culverts, bridges, junctions)
+  within a per-kind distance, best pairs first; ties and far links are marked *unsure*.
+- Items on stretches the new road no longer follows (realignment, bypass) are marked "old road"
+  instead of "missing".
+- TCS segments in Schedule B and the separate TCS schedule are matched by overlap.
+- Spot check of 11 links found 2 errors (old-road culverts matched to new culverts); fixed.
+
+### Phase 4 – check engine (`src/checks.py`)
+11 checks in 6 families, all driven by `config/checks.yaml`:
+
+| Family | Checks |
+|---|---|
+| count | summary tables vs the lists they summarise; serial numbers skipped or repeated |
+| consistency | rebuilt culvert/bridge smaller than the existing one; junction type changed |
+| completeness | existing structure/junction with no entry in Schedule B; rebuild with no existing structure; empty appendix pages |
+| coverage | TCS segments continuous, no gaps or overlaps |
+| arithmetic | length = To − From; LHS + RHS = total; "Total" rows = sum of rows |
+| compliance | underpass clearances against the minimums Schedule B §2.6.2 itself sets |
+
+On the sample DPR: **61 findings** (24 Major, 27 Minor, 10 Advisory). Count, arithmetic, numbering
+and empty-appendix findings were confirmed by hand against the PDF text. Completeness findings are
+medium confidence because they depend on the chainage map.
+
+### Phase 5 – evidence and export (`src/report.py`)
+- Locates each cited value on its PDF page (chainage, label or number; serial numbers as whole
+  words only) and renders a crop with the row highlighted. 76 of 76 evidence items located.
+- Writes each finding as an observation in review-letter style (finding, evidence, requirement,
+  suggested action, confidence, "for officer review").
+- Exports an Excel workbook with severity colours, evidence links, a verdict dropdown
+  (True / False / Unsure) and an automatic precision formula.
+- Looking at the crops exposed a real linking bug (canal syphons listed as culverts in Schedule A but
+  as bridges in Schedule B), which removed 4 false alarms.
+
+---
+
+## What is left
+
+| Phase | Work | Status |
+|---|---|---|
+| 4 (rules) | IRC rules on the curve report: minimum radius for design speed, vertical-curve K values; each limit taken from the IRC PDF and cited | to do – limits must be verified from the IRC documents |
+| 3 / 4 | Link more documents: DPR main report structure tables, PATSC slides, cost estimate (Excel), Schedule C facilities | to do |
+| 4 | Cost-estimate arithmetic (abstracts = sum of items; PATSC cost = estimate) | to do |
+| 6 | Streamlit review screen: severity counts, chainage strip map, findings table, evidence side by side, accept/reject, export | to do |
+| 7 | Hand-verify every finding, report precision and extraction coverage, list limitations | to do |
+| 8 | Concept note, technical documentation, demo video, sample outputs, packaged code | to do |
+| later | Optional local LLM (Ollama) to word observations, never to add facts; reading drawings (plan & profile) | stretch |
+
+### Known limitations
+- Schedule A utility tables (Annex III) extract with merged columns; their totals are not checked yet.
+- Schedules C and D are extracted but not yet mapped to item kinds.
+- Completeness findings depend on the existing → design chainage map; a large local shift could
+  produce a false "not covered" finding. They are marked medium confidence for that reason.
+- Drawings (plan & profile, road furniture, cross sections) are not read yet.
+
+---
+
+## Hackathon context
+
+NHAI asks for AI-enabled solutions that automate DPR review: information extraction, technical
+validation against IRC/MoRTH, technical schedule validation, completeness and consistency checks,
+and automated review observations with evidence and severity. Evaluation: innovation 30,
+feasibility 30, scalability & sustainability 20, presentation & documentation 20.

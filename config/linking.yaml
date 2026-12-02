@@ -1,0 +1,43 @@
+# How items from different documents are linked into one node per real thing.
+#
+# side_a / side_b: which items can be the same thing (doc + kinds).
+# tolerance_m:     the largest chainage difference (after converting existing
+#                  chainage to design chainage) that still counts as the same place.
+# unsure_margin_m: if a second candidate scores within this margin of the best,
+#                  the link is marked unsure instead of guessing.
+# sure_max_gap_m:  links further apart than this are also marked unsure (default: tolerance_m).
+# b_new_penalty_m: B items tagged "new" are additional structures, so they are
+#                  less likely partners for an existing one; this adds to their score.
+
+groups:
+  culvert:
+    side_a: {doc: schA, kinds: [culvert]}
+    # Schedule A lists canal syphons as culverts (remark "Canal Syphon"); Schedule B lists them under bridges.
+    side_b: {doc: schB, kinds: [box_culvert, pipe_culvert, canal_syphon]}
+    tolerance_m: 60
+    sure_max_gap_m: 40      # most true links are 0-40 m apart; 40-60 m is flagged unsure
+    unsure_margin_m: 15
+    b_new_penalty_m: 40
+  bridge:
+    side_a: {doc: schA, kinds: [minor_bridge, major_bridge]}
+    side_b: {doc: schB, kinds: [minor_bridge, major_bridge]}
+    tolerance_m: 150
+    unsure_margin_m: 30
+    b_new_penalty_m: 60
+  junction:
+    side_a: {doc: schA, kinds: [junction]}
+    side_b: {doc: schB, kinds: [junction]}
+    tolerance_m: 100
+    sure_max_gap_m: 50
+    unsure_margin_m: 25
+    b_new_penalty_m: 0
+
+# Ranges both sides describe directly in design chainage: matched by overlap.
+segments:
+  tcs:
+    side_a: {doc: schB, kinds: [tcs_segment]}
+    side_b: {doc: tcsS, kinds: [tcs_segment]}
+
+# Bridges matched with a gap below this (metres) become extra anchors of the
+# existing -> design chainage map.
+anchor_refine_max_gap_m: 80
