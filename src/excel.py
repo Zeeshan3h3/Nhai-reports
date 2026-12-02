@@ -52,9 +52,14 @@ def horizontal_elements() -> list[dict]:
     wb = openpyxl.load_workbook(XLSX["curveXL"], read_only=True, data_only=True)
     out = []
     for row_no, r in enumerate(_sheet(wb, "HCR").iter_rows(min_row=1, values_only=True), start=1):
-        if not isinstance(r[0], (int, float)) or r[15] not in ("Line", "Curve", "Spiral"):
+        if not isinstance(r[0], (int, float)) or r[15] not in ("Line", "Curve", "Spiral-Curve-Spiral"):
             continue
-        out.append({"source": "curveXL", "sheet": "HCR", "row": row_no, "sr": int(r[0]), "type": r[15],
+        kind = r[15]
+        if kind == "Spiral-Curve-Spiral":
+            # a transition curve is 3 rows: spiral in, the circular arc (has the radius), spiral out
+            kind = "Curve" if metres(r[7]) else "Spiral"
+        out.append({"source": "curveXL", "sheet": "HCR", "row": row_no, "sr": int(r[0]), "type": kind,
+                    "scs": r[15] == "Spiral-Curve-Spiral",
                     "start": metres(r[9]), "end": metres(r[10]), "radius": metres(r[7]),
                     "transition": metres(r[8]), "speed": speed(r[12]), "superelevation": r[13],
                     "extra_widening": r[14], "raw_start": r[9], "raw_end": r[10]})

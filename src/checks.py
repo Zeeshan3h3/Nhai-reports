@@ -18,6 +18,7 @@ Output: out/findings/findings.csv and findings.json
 from __future__ import annotations
 
 import csv
+import functools
 import json
 import math
 import re
@@ -545,11 +546,235 @@ def check_horizontal_radius(items, alignment, **_):
         out.append(finding(
             "radius_below_absolute" if below_abs else "radius_below_desirable", "compliance",
             f"Curve at Ch. {km(e['start'])}: radius {r:.0f} m is below the {'absolute' if below_abs else 'desirable'} minimum",
-            f"Radius {r:.0f} m; IRC:SP:84 plain/rolling desirable minimum {rule['desirable_min_m']} m, absolute minimum "
-            f"{rule['absolute_min_m']} m." + ("" if below_abs else " The curve is not in a stretch Schedule B indicates for relaxation."),
-            [ev_xl("curveXL", "HCR", e["row"], e["start"], f"radius {r:.0f} m")], rule["clause"],
-            "Increase the radius, or record the section in Schedule B where the relaxation is permitted.",
-            chainage=e["start"]))
+            f"Radius {r:.0f} m at design speed {e['speed']:g} km/h; IRC:SP:84 plain/rolling desirable minimum "
+            f"{rule['desirable_min_m']} m, absolute minimum {rule['absolute_min_m']} m."
+            + ("" if below_abs else " The curve is not in a stretch Schedule B indicates for relaxation, and Schedule D lists no radius deviation.")
+            + " Note: Schedule D names IRC:SP:73-2018 as the governing manual (see the manual-conflict finding).",
+            [ev_xl("curveXL", "HCR", e["row"], e["start"], f"radius {r:.0f} m, {e['speed']:g} km/h")], rule["clause"],
+            "Increase the radius, or record the section in Schedule B / Schedule D where the relaxation is permitted.",
+            confidence="high" if below_abs else "medium", chainage=e["start"]))
+    return out
+
+
+def check_governing_manual(**_):
+    """Schedule D names 'the manual'; Schedule B cites manual clauses. They must be the same document."""
+    return [dict(f) for f in _governing_manual_findings()]
+
+
+@functools.lru_cache(maxsize=1)
+def _governing_manual_findings() -> tuple:
+    """Reads two whole PDFs, so it runs once per process (the recall test re-runs checks many times)."""
+    import pdfplumber
+    from reader import DOCS
+    cite = re.compile(r"IRC\s*:?\s*SP\s*:?\s*(\d+)\s*-\s*(\d{4})")
+    named, named_page = None, None
+    with pdfplumber.open(DOCS["schD"]) as pdf:
+        for n, page in enumerate(pdf.pages[:3], start=1):
+            text = re.sub(r"\s+", " ", page.extract_text() or "")
+            if m := re.search(r"IRC\s*:?\s*SP\s*:?\s*(\d+)\s*-\s*(\d{4}) referred to herein as the manual", text):
+                named, named_page = m.groups(), n
+                break
+    if not named:
+        return ()
+    counts, first_page = defaultdict(int), {}
+    with pdfplumber.open(DOCS["schB"]) as pdf:
+        for n, page in enumerate(pdf.pages, start=1):
+            for m in cite.finditer(page.extract_text() or ""):
+                counts[m.groups()] += 1
+                first_page.setdefault(m.groups(), n)
+    if not counts:
+        return ()
+    used = max(counts, key=counts.get)
+    if used == named:
+        return ()
+    item_d = {"doc": "schD", "page": named_page, "section": "2", "table_title": "", "item_id": "schD-manual",
+              "ch_start": None, "ch_basis": ""}
+    item_b = {"doc": "schB", "page": first_page[used], "section": "", "table_title": "", "item_id": "schB-citations",
+              "ch_start": None, "ch_basis": ""}
+    return (finding(
+        "governing_manual_conflict", "consistency",
+        f"Schedule D names IRC:SP:{named[0]}-{named[1]} as the manual, Schedule B cites IRC:SP:{used[0]}-{used[1]}",
+        f"Schedule D clause 2(a) states that the project shall conform to IRC:SP:{named[0]}-{named[1]}, 'referred to "
+        f"herein as the manual'. Schedule B cites IRC:SP:{used[0]}-{used[1]} {counts[used]} times for its clauses. The "
+        "two manuals set different standards (two-laning vs four-laning), so the governing limits are ambiguous.",
+        [ev(item_d, f"IRC: SP: {named[0]} - {named[1]}"), ev(item_b, f"IRC: SP:{used[0]}-{used[1]}")],
+        "The concession schedules must name one governing manual consistently",
+        "Correct Schedule D (or Schedule B) so both refer to the same manual and edition."),)
+
+
+def check_drawing_curves(alignment, **_):
+    """D1: every curve data box on the plan & profile drawings must match the curve report, and vice versa."""
+    import drawings
+    boxes = drawings.hip_boxes()
+    elements = alignment["horizontal"]
+    curves = []
+    for n, e in enumerate(elements):
+        if e["type"] != "Curve":
+            continue
+        ls_in = elements[n - 1]["transition"] if n and elements[n - 1]["type"] == "Spiral" else None
+        ls_out = elements[n + 1]["transition"] if n + 1 < len(elements) and elements[n + 1]["type"] == "Spiral" else None
+        curves.append({**e, "ls_in": ls_in, "ls_out": ls_out,
+                       "lo": e["start"] - (ls_in or 0) - 60, "hi": e["end"] + (ls_out or 0) + 60})
+
+    pairs = sorted((abs(b["hip_ch"] - (c["start"] + c["end"]) / 2), bi, ci)
+                   for bi, b in enumerate(boxes) for ci, c in enumerate(curves) if c["lo"] <= b["hip_ch"] <= c["hi"])
+    used_b, used_c, out = set(), set(), []
+
+    def dwg(b, value):
+        item = {"doc": "ppDWG", "page": b["page"], "section": "plan & profile", "table_title": "",
+                "item_id": b["label"], "ch_start": b["hip_ch"], "ch_basis": "design"}
+        return ev(item, f"{b['label']}: {value}")
+
+    for _, bi, ci in pairs:
+        if bi in used_b or ci in used_c:
+            continue
+        used_b.add(bi)
+        used_c.add(ci)
+        b, c = boxes[bi], curves[ci]
+        diffs = []
+        if b.get("missing"):
+            out.append(finding(
+                "drawing_box_incomplete", "completeness",
+                f"Curve data box at {b['label']} is incomplete on the drawing ({', '.join(b['missing'])} missing)",
+                "The curve data box on the plan & profile sheet cannot be read in full; the missing fields may be clipped "
+                "or left blank on the drawing.",
+                [dwg(b, "box incomplete")], "Every curve on the drawings must show its full design data",
+                "Complete the curve data box on the drawing.", chainage=b["hip_ch"]))
+            continue
+        if c["radius"] is not None and abs(b["radius"] - c["radius"]) > 0.5:
+            diffs.append(f"radius {b['radius']:g} m on the drawing vs {c['radius']:g} m in the curve report")
+        if c["speed"] and b["speed"] != c["speed"]:
+            diffs.append(f"design speed {b['speed']:g} vs {c['speed']:g} km/h")
+        e_dwg, e_rep = b["superelevation"], c["superelevation"] if isinstance(c["superelevation"], (int, float)) else None
+        if (e_dwg is None) != (e_rep is None) or (e_dwg is not None and abs(e_dwg - e_rep) > 0.05):
+            diffs.append(f"superelevation {e_dwg if e_dwg is not None else 'NC'}% vs {e_rep if e_rep is not None else 'blank'}")
+        for label, dval, rval in (("entry transition", b["ls1"], c["ls_in"]), ("exit transition", b["ls2"], c["ls_out"])):
+            if (dval is None) != (rval is None) or (dval is not None and abs(dval - rval) > 0.5):
+                diffs.append(f"{label} {dval if dval is not None else 'none'} vs {rval if rval is not None else 'none'} m")
+        if not diffs:
+            continue
+        out.append(finding(
+            "drawing_vs_curve_report", "consistency",
+            f"Curve at {b['label']}: drawing and curve report disagree ({len(diffs)} value{'s' if len(diffs) > 1 else ''})",
+            "The plan & profile drawing and the curve report describe the same curve differently: " + "; ".join(diffs) + ".",
+            [dwg(b, f"R = {b['radius']:g} m, V = {b['speed']:g}, e = {e_dwg if e_dwg is not None else 'NC'}"),
+             ev_xl("curveXL", "HCR", c["row"], c["start"], f"R {c['radius']:g} m, {c['speed']:g} km/h, e {e_rep}")],
+            "Drawings and the design report must describe the same alignment",
+            "Confirm which is current and correct the other.", chainage=b["hip_ch"]))
+    for bi, b in enumerate(boxes):
+        if bi not in used_b:
+            out.append(finding(
+                "drawing_curve_missing", "completeness",
+                f"Curve on the drawing at {b['label']} (R = {b['radius']:g} m) is not in the curve report",
+                "The plan & profile drawing has a curve data box here, but the curve report has no curve at this chainage.",
+                [dwg(b, f"R = {b['radius']:g} m")], "Drawings and the design report must describe the same alignment",
+                "Add the curve to the curve report or remove it from the drawing.", confidence="medium", chainage=b["hip_ch"]))
+    for ci, c in enumerate(curves):
+        if ci not in used_c:
+            out.append(finding(
+                "drawing_curve_missing", "completeness",
+                f"Curve in the curve report at Ch. {km(c['start'])} (R = {c['radius']:g} m) is not shown on the drawings",
+                "The curve report lists this curve, but no curve data box on the plan & profile sheets matches it.",
+                [ev_xl("curveXL", "HCR", c["row"], c["start"], f"R {c['radius']:g} m")],
+                "Drawings and the design report must describe the same alignment",
+                "Show the curve on the drawings or correct the curve report.", confidence="medium", chainage=c["start"]))
+    return out
+
+
+def dwg_ev(page: int, ch: float, bbox, value: str) -> dict:
+    """Evidence on the plan & profile drawing, with the label's position for the crop."""
+    item = {"doc": "ppDWG", "page": page, "section": "plan & profile", "table_title": "", "item_id": f"p{page}",
+            "ch_start": ch, "ch_basis": "design"}
+    return {**ev(item, value), "bbox_hint": bbox}
+
+
+def check_profile_grades(alignment, **_):
+    """D2: every grade written on the profile must equal the curve report grade of that stretch."""
+    import drawings
+    points = sorted((p for p in alignment["vertical"] if p["station"] is not None and isinstance(p["grade_out"], (int, float))),
+                    key=lambda p: p["station"])
+    out, seen = [], set()
+    for g in drawings.profile_items()["grades"]:
+        seg = next((p for p, nxt in zip(points, points[1:] + [None])
+                    if p["station"] <= g["ch"] < (nxt["station"] if nxt else 1e12)), None)
+        if seg is None:
+            continue
+        report_pct = round(seg["grade_out"] * 100, 2)
+        key = (seg["row"], g["grade_pct"])
+        if abs(report_pct - g["grade_pct"]) <= 0.011 or key in seen:
+            continue
+        seen.add(key)
+        out.append(finding(
+            "drawing_grade_mismatch", "consistency",
+            f"Grade on the profile at Ch. {km(g['ch'])} is {g['grade_pct']:+.2f}%, the curve report has {report_pct:+.2f}%",
+            f"The profile drawing labels the grade {g['label']} at about Ch. {km(g['ch'])}; the curve report gives "
+            f"{report_pct:+.2f}% for the stretch starting at PVI {km(seg['station'])}.",
+            [dwg_ev(g["page"], g["ch"], g["bbox"], g["label"]),
+             ev_xl("curveXL", "VCR DATA", seg["row"], seg["station"], f"grade out {report_pct:+.2f}%")],
+            "Drawings and the design report must describe the same vertical profile",
+            "Confirm which profile is current and correct the other.", chainage=g["ch"]))
+    return out
+
+
+def check_profile_culverts(items, **_):
+    """D4: culverts on the plan & profile drawings vs the Schedule B culvert lists."""
+    import drawings
+    profile = drawings.profile_items()
+    printed = [c for c in profile["culverts"] if c["chainage_from"] == "printed"]
+    drawn = []
+    for c in sorted(profile["culverts"], key=lambda c: c["ch"]):
+        if c["chainage_from"] == "axis" and any(p["size"] == c["size"] and abs(p["ch"] - c["ch"]) <= 60 for p in printed):
+            continue  # a repeat at a sheet edge whose printed chainage is cut off; the printed copy is kept
+        if not drawn or abs(c["ch"] - drawn[-1]["ch"]) > 5:  # the same culvert repeated on two sheets
+            drawn.append(c)
+    covered = profile["covered"]
+    lo, hi = min(s for s, _, _ in covered), max(e for _, e, _ in covered)
+    listed = [i for i in items if i["doc"] == "schB" and i["kind"] in ("box_culvert", "pipe_culvert") and i["ch_start"]]
+    pairs = sorted((abs(c["ch"] - i["ch_start"]), ci, ii) for ci, c in enumerate(drawn)
+                   for ii, i in enumerate(listed) if abs(c["ch"] - i["ch_start"]) <= 25)
+    used_c, used_i, out = set(), set(), []
+    for _, ci, ii in pairs:
+        if ci in used_c or ii in used_i:
+            continue
+        used_c.add(ci)
+        used_i.add(ii)
+        c, i = drawn[ci], listed[ii]
+        m = re.match(r"(\d)[xX](\d+(?:\.\d+)?)", c["size"] or "")
+        diffs = []
+        if m and num(i["attrs"].get("span")) is not None:
+            n_d, s_d = int(m.group(1)), float(m.group(2))
+            n_s, s_s = int(num(i["attrs"].get("span_nos")) or 1), num(i["attrs"]["span"])
+            if n_d != n_s or abs(s_d - s_s) > 0.05:
+                diffs.append(f"size {n_d} x {s_d:g} m on the drawing vs {n_s} x {s_s:g} m in Schedule B")
+        if c["kind"] == "box" and i["kind"] == "pipe_culvert":
+            diffs.append("box culvert on the drawing, pipe culvert in Schedule B")
+        if diffs:
+            out.append(finding(
+                "drawing_culvert_mismatch", "consistency",
+                f"Culvert at Ch. {km(i['ch_start'])}: drawing and Schedule B disagree",
+                "; ".join(diffs).capitalize() + ".",
+                [dwg_ev(c["page"], c["ch"], c["bbox"], f"{c['kind']} culvert {c['size']}"), ev(i, describe(i))],
+                "Drawings and the schedule of works must describe the same structure",
+                "Correct the drawing or the Schedule B entry.", chainage=i["ch_start"]))
+    for ci, c in enumerate(drawn):
+        if ci not in used_c:
+            out.append(finding(
+                "drawing_culvert_not_in_schedule", "completeness",
+                f"Culvert drawn at Ch. {km(c['ch'])} ({c['size']}) has no entry in Schedule B",
+                f"The plan & profile drawing shows a {c['kind']} culvert {c['size']} at Ch. {km(c['ch'])}, but no Schedule B "
+                "culvert lies within 25 m.",
+                [dwg_ev(c["page"], c["ch"], c["bbox"], f"{c['kind']} culvert {c['size']}")],
+                "Every structure on the drawings must be in the schedule of works",
+                "Add the culvert to Schedule B or remove it from the drawing.", confidence="medium", chainage=c["ch"]))
+    for ii, i in enumerate(listed):
+        # drawings name box culverts in words; pipe culverts are drawn as symbols only, so they are not checked here
+        if ii not in used_i and lo <= i["ch_start"] <= hi and i["kind"] == "box_culvert":
+            out.append(finding(
+                "schedule_culvert_not_drawn", "completeness",
+                f"Schedule B culvert at Ch. {km(i['ch_start'])} ({describe(i)}) is not on the drawings",
+                "Schedule B lists this culvert, but no culvert label on the plan & profile drawings lies within 25 m.",
+                [ev(i, describe(i))], "Every structure in the schedule of works must appear on the drawings",
+                "Show the culvert on the drawings or correct Schedule B.", confidence="medium", chainage=i["ch_start"]))
     return out
 
 
@@ -627,25 +852,50 @@ def check_spreadsheet_errors(alignment, **_):
     return out
 
 
+def check_superelevation(alignment, **_):
+    """cl. 2.9.3: superelevation at most 7% below the desirable radius, at most 5% above it."""
+    out, rule = [], IRC["horizontal_radius"]
+    for c in alignment["horizontal"]:
+        e = c["superelevation"]
+        if c["type"] != "Curve" or not isinstance(e, (int, float)) or c["radius"] is None:
+            continue
+        limit = 7.0 if c["radius"] < rule["desirable_min_m"] else 5.0
+        if e <= limit:
+            continue
+        out.append(finding(
+            "superelevation_above_limit", "compliance",
+            f"Curve at Ch. {km(c['start'])}: superelevation {e:g}% above the {limit:g}% limit for R = {c['radius']:.0f} m",
+            f"IRC:SP:84 limits superelevation to 7% where the radius is below the desirable minimum "
+            f"({rule['desirable_min_m']} m) and to 5% above it. This curve has R = {c['radius']:.0f} m and e = {e:g}%.",
+            [ev_xl("curveXL", "HCR", c["row"], c["start"], f"R {c['radius']:.0f} m, e {e:g}%")],
+            f"{IRC['source']} cl. 2.9.3", "Reduce the superelevation to the limit or revise the radius.",
+            chainage=c["start"]))
+    return out
+
+
 def check_curve_data_stated(alignment, **_):
-    curves = [e for e in alignment["horizontal"] if e["type"] == "Curve"]
-    missing = [c for c in curves if c["superelevation"] in (None, "") and c["transition"] in (None, "")]
-    if not curves or len(missing) < len(curves) / 2:
+    """Curves sharp enough to need superelevation (R < 1000 m) must state it."""
+    curves = [e for e in alignment["horizontal"] if e["type"] == "Curve" and e["radius"] and e["radius"] < 1000]
+    missing = [c for c in curves if c["superelevation"] in (None, "")]
+    if not missing:
         return []
     return [finding(
         "curve_data_not_stated", "completeness",
-        f"Curve report gives no superelevation or transition length for {len(missing)} of {len(curves)} curves",
-        "The Horizontal Alignment Report leaves the superelevation, extra widening and transition-length columns empty, "
-        "so IRC:SP:84 cl. 2.9.2 (spiral transitions) and cl. 2.9.3 (superelevation limits) cannot be verified from it.",
-        [ev_xl("curveXL", "HCR", c["row"], c["start"], f"radius {c['radius']:.0f} m, superelevation blank") for c in missing[:2]],
-        f"{IRC['source']} cl. 2.9.2 and 2.9.3", "Provide superelevation and transition details for every curve.",
+        f"Curve report gives no superelevation for {len(missing)} curve(s) with radius below 1000 m",
+        "These curves are sharp enough to need superelevation, but the Horizontal Alignment Report leaves it blank, "
+        "so IRC:SP:84 cl. 2.9.3 cannot be verified for them.",
+        [ev_xl("curveXL", "HCR", c["row"], c["start"], f"radius {c['radius']:.0f} m, superelevation blank") for c in missing[:3]],
+        f"{IRC['source']} cl. 2.9.3", "State the superelevation for every curve that needs it.",
         confidence="high")]
 
 
 CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_junction_types, check_unlinked,
           check_empty_appendix, check_tcs_coverage, check_range_lengths, check_side_sums, check_total_rows,
           check_clearances, check_design_speed, check_horizontal_radius, check_gradients, check_vertical_k,
-          check_spreadsheet_errors, check_curve_data_stated]
+          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts]
+# check_profile_grades is not run: the drawings show separate LHS and RHS profiles (two
+# 'VERTICAL ALIGNMENT' bands) while the curve report has one profile, so the comparison
+# needs the band that the curve report describes before it can be trusted.
 
 
 def run_checks(items, nodes, mentions, totals, index, verbose: bool = False, alignment: dict | None = None) -> list[dict]:

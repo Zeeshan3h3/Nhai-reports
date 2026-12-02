@@ -137,6 +137,18 @@ def short_vertical_curve(items, nodes, al):
     return f"crest curve at {p['station']:.0f}: K set to half the stated minimum"
 
 
+def drawing_radius_differs(items, nodes, al):
+    c = next(e for e in al["horizontal"] if e["type"] == "Curve" and e["scs"])
+    c["radius"] += 50
+    return f"curve report radius at {c['start']:.0f} changed by +50 m (drawing box unchanged)"
+
+
+def culvert_size_differs(items, nodes):
+    i = next(x for x in items if x["kind"] == "box_culvert" and x["doc"] == "schB" and x["attrs"].get("span"))
+    i["attrs"]["span"] += 1.0
+    return f"{i['item_id']}: Schedule B span +1 m (drawing label unchanged)"
+
+
 CASES = [
     ("Wrong table total", "total_row_mismatch", wrong_total),
     ("LHS + RHS ≠ total", "side_sum_mismatch", side_sum),
@@ -152,8 +164,10 @@ CASES = [
     ("IRC: gradient above limiting", "gradient_above_limiting", steep_grade),
     ("IRC: 80 km/h not listed in Schedule D", "speed_deviation_not_listed", unlisted_low_speed),
     ("Vertical curve K below stated minimum", "k_below_stated_minimum", short_vertical_curve),
+    ("Drawing: curve box differs from curve report", "drawing_vs_curve_report", drawing_radius_differs),
+    ("Drawing: culvert size differs from Schedule B", "drawing_culvert_mismatch", culvert_size_differs),
 ]
-ALIGNMENT_CASES = {tight_radius, steep_grade, unlisted_low_speed, short_vertical_curve}
+ALIGNMENT_CASES = {tight_radius, steep_grade, unlisted_low_speed, short_vertical_curve, drawing_radius_differs}
 
 
 def findings_for(items, totals, index, alignment):

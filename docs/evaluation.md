@@ -10,9 +10,9 @@ sample itself. Every number below is reproducible with the commands in the last 
 | Extraction coverage | **97.8%** of table words, **100%** of chainages on all 96 table pages | `src/audit.py`: words inside every PDF table area vs words in the CSVs |
 | Value agreement | **99.2%** (1,306 / 1,316 numbers); the 10 misses are correct values on wrapped rows | `src/evaluate.py`: every extracted number looked up on its PDF row |
 | Rows located on their page | **99.9%** (1,334 / 1,336 items with a chainage) | same |
-| Planted-error recall | **14 / 14** caught (10 schedule checks + 4 IRC/alignment checks) | `tests/inject_errors.py`: 14 known errors planted, full re-run |
+| Planted-error recall | **16 / 16** caught (10 schedule, 4 IRC/alignment, 2 drawing checks) | `tests/inject_errors.py`: 14 known errors planted, full re-run |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical in both documents | `src/linker.py` |
-| Precision of findings | **pending officer review** (72 findings) | review screen verdicts → `src/evaluate.py` |
+| Precision of findings | **pending officer review** (106 findings) | review screen verdicts → `src/evaluate.py` |
 | Run time | **75 s** for the full pipeline on a laptop (reader 60 s, report 12 s, items + linking + checks 3 s) | `tests/time_pipeline.py` |
 
 ## 1. Extraction
@@ -75,7 +75,8 @@ and in the Schedule C sign list).
 
 ## 4. Findings and precision
 
-The checks raise **72 findings** on the sample DPR: 31 Major, 29 Minor, 12 Advisory.
+The checks raise **105 findings** on the sample DPR: 4 Critical, 60 Major, 30 Minor, 11 Advisory (after adding the
+plan & profile drawing checks and correcting the curve-report reader).
 
 | Family | Findings | Confidence |
 |---|---|---|
@@ -87,13 +88,17 @@ The checks raise **72 findings** on the sample DPR: 31 Major, 29 Minor, 12 Advis
 
 IRC compliance on the alignment (curve report, Excel), limits read from IRC:SP:84-2014 itself:
 
-- All 29 horizontal curves are at or above the 400 m desirable minimum radius (Table 2.6): no finding.
+- 100 horizontal curves (71 with spiral transitions). 4 curves of R = 230 m are below the 250 m absolute minimum
+  (Critical); 16 are below the 400 m desirable minimum outside any Schedule B relaxation stretch. (An earlier version
+  read only the 29 simple curves and wrongly reported no radius finding; fixed 2 Dec.)
 - 4 stretches run at the minimum design speed (80 km/h) without being listed in the Schedule D deviation
   list, which cl. 2.2.2 requires (one verified by hand: about 1.06 km before a listed deviation starts).
 - 2 grades exceed the 3.3% limiting gradient by a few thousandths (3.302%, 3.304%); 28 grades lie between
   the ruling and limiting gradient (one advisory finding).
 - All vertical curves meet the minimum K the curve report itself states.
-- The curve report leaves superelevation and transition lengths blank, so cl. 2.9.2 / 2.9.3 cannot be checked.
+- Superelevation in the curve report follows cl. 2.9.3 (7% only below 400 m). The plan & profile drawings show 5% on
+  7 curves where the curve report has 7% (drawing vs curve report finding).
+- Schedule D names IRC:SP:73-2018 (two-laning) as the governing manual while Schedule B cites IRC:SP:84-2019 49 times.
 - The cost estimate workbook shows 1,321 formula-error cells (mostly #REF!) in 36 sheets; the curve report 52.
 - The Schedule D deviation table's total (24,760 m) differs from the sum of its 14 rows (24,756 m).
 

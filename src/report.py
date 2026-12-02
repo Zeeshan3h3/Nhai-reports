@@ -23,6 +23,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from drawings import DRAWINGS, DRAWING_NAMES
 from excel import XLSX, XLSX_NAMES
 from reader import DOCS
 
@@ -30,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FINDINGS = ROOT / "out" / "findings"
 CROPS = ROOT / "out" / "crops"
 DOC_NAMES = {"schA": "Schedule A", "schB": "Schedule B", "schC": "Schedule C", "schD": "Schedule D",
-             "tcsS": "TCS Schedule", **XLSX_NAMES}
+             "tcsS": "TCS Schedule", **XLSX_NAMES, **DRAWING_NAMES}
 
 
 def place(e: dict) -> str:
@@ -47,6 +48,8 @@ VERDICTS = ["✅ True", "❌ False", "❓ Unsure"]
 def search_terms(finding: dict, e: dict) -> list[str]:
     """What to look for on the page, best guess first."""
     terms = []
+    if m := re.match(r"(HIP CH\. [\d+.]+)", e.get("value", "")):  # drawing curve box: search its exact label
+        terms.append(m.group(1))
     if "Ch. " in e.get("chainage", ""):
         terms.append(e["chainage"].split("Ch. ")[-1])
     value = e.get("value", "")
@@ -77,9 +80,28 @@ def locate(page: pymupdf.Page, terms: list[str], left_margin_only: bool = False)
 
 
 def render_crop(doc_key: str, page_no: int, hit, out_path: Path) -> dict:
-    doc = pymupdf.open(DOCS[doc_key])
+    doc = pymupdf.open({**DOCS, **DRAWINGS}[doc_key])
     page = doc[page_no - 1]
     width = page.rect.width
+    if doc_key in DRAWINGS:
+        # Drawing sheets are rotated: search hits are in the displayed (rotated) space, annotations
+        # need the unrotated space. Show a window around the label instead of a full-width row band.
+        # work in the unrotated space (search, highlight and clip agree), then turn the image upright
+        rotation = page.rotation
+        page.set_rotation(0)
+        if hit is None:
+            clip = page.rect
+        else:
+            mark = pymupdf.Rect(hit.x0 - 6, hit.y0 - 6, hit.x1 + 6, hit.y1 + 6)
+            annot = page.add_rect_annot(mark)
+            annot.set_colors(stroke=(0.85, 0.1, 0.1), fill=(1, 0.93, 0.3))
+            annot.set_opacity(0.35)
+            annot.update()
+            clip = pymupdf.Rect(hit.x0 - 180, hit.y0 - 180, hit.x1 + 180, hit.y1 + 180) & page.rect
+        page.get_pixmap(matrix=pymupdf.Matrix(2, 2).prerotate(rotation), clip=clip).save(out_path)
+        doc.close()
+        return {"crop": str(out_path.relative_to(ROOT)).replace("\\", "/"),
+                "bbox": [round(v, 1) for v in hit] if hit is not None else None}
     if hit is None:  # nothing to point at: show the top of the page
         clip = pymupdf.Rect(0, 0, width, min(page.rect.height, 260))
     else:
@@ -122,7 +144,7 @@ def write_workbook(findings: list[dict], path: Path) -> None:
             f"{XLSX[e['doc']].name}, sheet '{e['section']}'" + (f", row {e['page']}" if e["page"] else "")
             + f": {e.get('value', '')}"
             if e.get("xlsx") else
-            f"{Path(DOCS[e['doc']]).name}, page {e['page']}, search: {e.get('found_by') or '-'}"
+            f"{Path({**DOCS, **DRAWINGS}[e["doc"]]).name}, page {e['page']}, search: {e.get('found_by') or '-'}"
             for e in f["evidence"])
         ws.append([f["finding_id"], f["severity"], f["confidence"], f["family"], f["title"], f["observation"],
                    f["rule"], f["suggested_action"], where, "", "", ""])
@@ -213,8 +235,14 @@ def main() -> None:
                 e.update({"crop": None, "bbox": None, "found_by": f"sheet {e['section']}, row {e['page']}"})
                 continue
             total += 1
-            doc = pymupdf.open(DOCS[e["doc"]])
-            hit, term = locate(doc[e["page"] - 1], search_terms(f, e), left_margin_only=f["check"] == "serial_numbering")
+            doc = pymupdf.open({**DOCS, **DRAWINGS}[e["doc"]])
+            page = doc[e["page"] - 1]
+            if e["doc"] in DRAWINGS:
+                page.set_rotation(0)  # same coordinate space as render_crop uses for drawings
+            if e.get("bbox_hint"):  # drawing labels carry their own position
+                hit, term = pymupdf.Rect(e["bbox_hint"]), "label position"
+            else:
+                hit, term = locate(page, search_terms(f, e), left_margin_only=f["check"] == "serial_numbering")
             doc.close()
             e.update(render_crop(e["doc"], e["page"], hit, CROPS / f"{f['finding_id']}_{n}.png"))
             e["found_by"] = term

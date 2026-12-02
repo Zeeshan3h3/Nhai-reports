@@ -84,7 +84,7 @@ config/    sections.yaml  which schedule section holds which kind of item
            linking.yaml   which kinds can be the same item, distance tolerances
            checks.yaml    severity per check, summary-to-list mapping, tolerances
            irc_rules.yaml IRC:SP:84 limits with clause and edition
-src/       reader.py  audit.py  items.py  linker.py  excel.py  checks.py  report.py  app.py  evaluate.py  peek.py
+src/       reader.py  audit.py  items.py  linker.py  excel.py  drawings.py  checks.py  report.py  app.py  evaluate.py  peek.py
 tests/     inject_errors.py (planted-error recall)  time_pipeline.py (run time)
 docs/      evaluation.md (results, method, limitations)
 data/      input files (git-ignored)
@@ -147,7 +147,7 @@ Python venv, folder structure, `.gitignore` that keeps the sample data out of gi
 | compliance | underpass clearances vs Schedule B §2.6.2; IRC:SP:84 design speed (vs the Schedule D deviation list), minimum radius, gradients; vertical-curve K vs the DPR's stated minimum |
 | data integrity | formula-error cells (#REF!, #N/A, ...) in the DPR spreadsheets; curve data not stated |
 
-On the sample DPR: **72 findings** (31 Major, 29 Minor, 12 Advisory). Count, arithmetic, numbering
+On the sample DPR: **106 findings** (4 Critical, 61 Major, 30 Minor, 11 Advisory). Count, arithmetic, numbering
 and empty-appendix findings were confirmed by hand against the PDF text. Completeness findings are
 medium confidence because they depend on the chainage map.
 
@@ -164,6 +164,20 @@ medium confidence because they depend on the chainage map.
 - Data integrity: formula-error cells (#REF!, #N/A, #DIV/0!, ...) in the curve report and cost estimate;
   missing superelevation/transition data.
 - Spreadsheet evidence points to sheet and row instead of a PDF page.
+
+### Stage A – plan & profile drawings (`src/drawings.py`)
+- Reads the 83 vector plan & profile sheets (rotated 270°): 98 curve data boxes (HIP chainage, R, Lc,
+  transitions, N/E, design speed, e%), and 123 culvert labels with size and printed chainage.
+- Fits a chainage axis on each of the 77 profile sheets from the 20 m tick labels (outliers dropped).
+- Checks: curve box vs curve report (radius, speed, superelevation, transitions); incomplete or clipped
+  boxes; curves missing on either side; box culverts on the drawings vs Schedule B (position and size).
+- Evidence crops show the drawing region upright with the label highlighted.
+- Fixed with it: the curve-report reader had skipped the 71 spiral-curve-spiral curves; radius,
+  superelevation and design-speed checks now cover all 100 curves (4 curves at R = 230 m are below the
+  250 m absolute minimum). Schedule D names IRC:SP:73-2018 as the manual while Schedule B cites
+  IRC:SP:84-2019 – reported as a finding.
+- Not run yet: profile grades vs curve report – the drawings carry separate LHS and RHS profiles, the
+  curve report one profile; pipe culverts are drawn as symbols without text.
 
 ### Phase 5 – evidence and export (`src/report.py`)
 - Locates each cited value on its PDF page (chainage, label or number; serial numbers as whole
@@ -193,10 +207,10 @@ medium confidence because they depend on the chainage map.
 |---|---|
 | Extraction coverage | 97.8% of table words, 100% of chainages (96 pages) |
 | Value agreement | 99.2% of extracted numbers found on their PDF row (misses are correct values on wrapped rows) |
-| Planted-error recall | 14 / 14 known errors caught (incl. 4 IRC/alignment cases) |
+| Planted-error recall | 16 / 16 known errors caught (incl. IRC/alignment and drawing cases) |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical |
 | Run time | ~75 s for the full pipeline on a laptop |
-| Precision | pending officer review of the 72 findings in the review screen |
+| Precision | pending officer review of the 106 findings in the review screen |
 
 - `evaluate.py` looks up every extracted number on its PDF row automatically, and reads precision
   from the officer verdicts.

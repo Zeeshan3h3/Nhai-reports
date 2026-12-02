@@ -27,7 +27,7 @@ SEVERITIES = ["Critical", "Major", "Minor", "Advisory"]
 SEV_COLOURS = ["#C0392B", "#E67E22", "#D4AC0D", "#2E86C1"]
 VERDICT_CHOICES = ["Not reviewed", "✅ True", "❌ False", "❓ Unsure"]
 DOC_NAMES = {"schA": "Schedule A", "schB": "Schedule B", "schC": "Schedule C", "schD": "Schedule D",
-             "tcsS": "TCS Schedule", "curveXL": "Curve report (Excel)", "costXL": "Cost estimate (Excel)"}
+             "tcsS": "TCS Schedule", "curveXL": "Curve report (Excel)", "costXL": "Cost estimate (Excel)", "ppDWG": "Plan & profile drawing"}
 
 
 # ---------------------------------------------------------------- data

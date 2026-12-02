@@ -29,6 +29,15 @@ severity:
   spreadsheet_errors_cost: Major
   spreadsheet_errors_other: Minor
   curve_data_not_stated: Advisory
+  superelevation_above_limit: Major
+  governing_manual_conflict: Major
+  drawing_vs_curve_report: Major
+  drawing_curve_missing: Major
+  drawing_box_incomplete: Minor
+  drawing_grade_mismatch: Major
+  drawing_culvert_mismatch: Major
+  drawing_culvert_not_in_schedule: Major
+  schedule_culvert_not_drawn: Major
 
 # Two stretches closer than this (m) are treated as one; uncovered bits shorter than this are ignored.
 speed_stretch_tolerance_m: 50
