@@ -18,7 +18,9 @@ XLSX = {
     "curveXL": ROOT / "data/drawings/Curve Reports NH-753B.xlsx",
     "costXL": ROOT / "data/patsc/Cost Estimate - Road works (R4) (15.09.2026).xlsx",
 }
-XLSX_NAMES = {"curveXL": "Curve report (Excel)", "costXL": "Cost estimate (Excel)"}
+# non-PDF sources that findings point to by sheet/slide instead of a page image
+POINTER_SOURCES = {**XLSX, "patsc": ROOT / "data/patsc/PATSC PPT (NH-753B) Netrang-Sagbara (R02).pptx"}
+XLSX_NAMES = {"curveXL": "Curve report (Excel)", "costXL": "Cost estimate (Excel)", "patsc": "PATSC slides"}
 
 warnings.filterwarnings("ignore", message="Data Validation extension")
 
@@ -78,6 +80,18 @@ def vertical_points() -> list[dict]:
                     "curve_type": r[6], "k": r[9] if isinstance(r[9], (int, float)) else None,
                     "speed": speed(r[15]),
                     "min_k_ssd": r[16] if isinstance(r[16], (int, float)) else None})
+    return out
+
+
+def recap_rows(sheet: str = "RECAP (HAM)") -> list[dict]:
+    """Lines of the cost estimate's recapitulation sheet: description and amount in crore, with row number."""
+    wb = openpyxl.load_workbook(XLSX["costXL"], read_only=True, data_only=True)
+    out = []
+    for row_no, r in enumerate(_sheet(wb, sheet).iter_rows(values_only=True), start=1):
+        if r[1] is None or not isinstance(r[3], (int, float)):
+            continue
+        out.append({"source": "costXL", "sheet": sheet, "row": row_no, "sr": str(r[0] or "").strip(),
+                    "description": str(r[1]).strip(), "crore": float(r[3])})
     return out
 
 

@@ -44,6 +44,11 @@ severity:
   furniture_existing_not_in_schedule_a: Minor
   schedule_structure_not_on_furniture: Minor
   sign_count_mismatch: Major
+  wrong_project_text: Major
+  slide_structure_mismatch: Major
+  slide_structure_not_in_schedule: Minor
+  slide_cost_mismatch: Major
+  recap_total_mismatch: Major
 
 # Two stretches closer than this (m) are treated as one; uncovered bits shorter than this are ignored.
 speed_stretch_tolerance_m: 50

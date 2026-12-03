@@ -972,6 +972,106 @@ def check_sign_counts(index, **_):
         confidence="medium")]
 
 
+def slide_ev(n: int, value: str) -> dict:
+    """Evidence on a PATSC slide (no page image: the slide number is the pointer)."""
+    return {"doc": "patsc", "page": n, "section": f"slide {n}", "table_title": "", "item_id": f"slide-{n}",
+            "chainage": "", "value": value, "xlsx": True}
+
+
+def check_project_identity(**_):
+    """Stage D: no document of this DPR may describe a different project."""
+    import slides
+    out = []
+    for s in slides.slides():
+        for text in s["texts"]:
+            m = re.search(r"of\s+(.{3,40}?)\s+section.{0,80}?of\s+NH-?\s?(\d+[A-Z]?)", text.replace("\n", " "))
+            if m and m.group(2) != "753B":
+                out.append(finding(
+                    "wrong_project_text", "consistency",
+                    f"PATSC slide {s['slide']} describes another project ({m.group(1)} section of NH-{m.group(2)})",
+                    f"Slide {s['slide']} carries the text \"{text[:160]}\", which names a different road and project "
+                    "than NH-753B GJ/MH Border–Sagbara–Dediapada–Netrang. It looks copied from another DPR's deck.",
+                    [slide_ev(s["slide"], text[:120])], "Every document of the DPR must refer to this project only",
+                    "Remove the other project's text from the slide."))
+    return out
+
+
+def check_slide_structures(items, **_):
+    """Stage D: the structure tables in the PATSC slides vs Schedule B."""
+    import slides
+    rows = [r for r in slides.structure_rows() if r["kind"]]
+    sched = [i for i in items if i["doc"] == "schB" and i["ch_start"]
+             and i["kind"] in {r["kind"] for r in rows}]
+    out, used = [], set()
+    for r in rows:
+        near = sorted((abs(i["ch_start"] - r["ch"]), n, i) for n, i in enumerate(sched)
+                      if i["kind"] == r["kind"] and abs(i["ch_start"] - r["ch"]) <= 15 and n not in used)
+        if not near:
+            out.append(finding(
+                "slide_structure_not_in_schedule", "completeness",
+                f"PATSC slide {r['slide']}: {r['kind'].replace('_', ' ')} at Ch. {km(r['ch'])} is not in Schedule B",
+                f"The slide lists \"{r['text']}\", but Schedule B has no {r['kind'].replace('_', ' ')} within 15 m.",
+                [slide_ev(r["slide"], r["text"][:100])], "The approval deck must match the schedule of works",
+                "Correct the slide or Schedule B.", confidence="medium", chainage=r["ch"]))
+            continue
+        _, n, i = near[0]
+        used.add(n)
+        diffs = []
+        s_nos, s_span = int(num(i["attrs"].get("span_nos")) or 1), num(i["attrs"].get("span"))
+        if r["span"] and s_span is not None and (r["span"][0] != s_nos or abs(r["span"][1] - s_span) > 0.05):
+            diffs.append(f"span {r['span'][0]} x {r['span'][1]:g} m on the slide vs {s_nos} x {s_span:g} m in Schedule B")
+        s_action = _schedule_action(i)
+        if r["action"] and s_action and r["action"] != s_action:
+            diffs.append(f"{r['action']} on the slide vs {s_action} in Schedule B")
+        if diffs:
+            out.append(finding(
+                "slide_structure_mismatch", "consistency",
+                f"PATSC slide {r['slide']} and Schedule B disagree on the {r['kind'].replace('_', ' ')} at Ch. {km(i['ch_start'])}",
+                (lambda t: t[0].upper() + t[1:])("; ".join(diffs)) + ".",
+                [slide_ev(r["slide"], r["text"][:100]), ev(i, describe(i))],
+                "The approval deck must match the schedule of works", "Correct the slide or Schedule B.",
+                chainage=i["ch_start"]))
+    return out
+
+
+def check_cost_abstract(**_):
+    """Stage D: cost abstract on the slides vs the cost estimate RECAP; RECAP total vs its sub-estimates."""
+    import excel
+    import slides
+    recap = excel.recap_rows()
+    key = lambda d: re.sub(r"[^a-z]", "", d.lower().replace("sub estimate no", ""))[:22]  # noqa: E731
+    by_key, by_sr_key = defaultdict(list), {}
+    for r in recap:
+        k = key(re.sub(r"^Sub Estimate No\.?\s*\w+\s*:\s*", "", r["description"]))
+        by_key[k].append(r)
+        by_sr_key.setdefault((r["sr"].lower(), k), r)
+    out = []
+    for s in slides.cost_rows():
+        k = key(s["description"])
+        # serial + description first; description alone only when it is unique on the sheet
+        r = by_sr_key.get((s["sr"].lower(), k)) or (by_key[k][0] if len(by_key[k]) == 1 else None)
+        if r and abs(round(r["crore"], 2) - s["crore"]) > 0.011:
+            out.append(finding(
+                "slide_cost_mismatch", "arithmetic",
+                f"PATSC slide {s['slide']}: '{s['description'][:40]}' is {s['crore']:g} cr, the cost estimate gives {r['crore']:.2f} cr",
+                f"The cost abstract on the slide and the cost estimate RECAP sheet disagree by {s['crore'] - r['crore']:+.2f} crore.",
+                [slide_ev(s["slide"], f"{s['description'][:40]}: {s['crore']:g} cr"),
+                 {"doc": "costXL", "page": r["row"], "section": r["sheet"], "table_title": "", "item_id": "recap",
+                  "chainage": "", "value": f"{r['description'][:40]}: {r['crore']:.2f} cr", "xlsx": True}],
+                "The approval deck must show the cost estimate's figures", "Correct the slide or the estimate."))
+    subs = [r for r in recap if r["description"].startswith("Sub Estimate")]
+    total = next((r for r in recap if r["description"].startswith("Total Civil Cost:")), None)
+    if subs and total and abs(sum(r["crore"] for r in subs) - total["crore"]) > 0.01:
+        out.append(finding(
+            "recap_total_mismatch", "arithmetic",
+            f"Cost estimate RECAP: Total Civil Cost {total['crore']:.2f} cr ≠ sum of sub-estimates {sum(r['crore'] for r in subs):.2f} cr",
+            "The total civil cost on the recapitulation sheet does not equal the sum of its sub-estimates.",
+            [{"doc": "costXL", "page": total["row"], "section": total["sheet"], "table_title": "", "item_id": "recap",
+              "chainage": "", "value": f"Total Civil Cost {total['crore']:.2f}", "xlsx": True}],
+            "Totals must equal the sum of their lines", "Recompute the total."))
+    return out
+
+
 def check_gradients(alignment, **_):
     out, rule = [], IRC["gradient"]
     points = [p for p in alignment["vertical"] if isinstance(p["grade_out"], (int, float))]
@@ -1086,7 +1186,8 @@ def check_curve_data_stated(alignment, **_):
 CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_junction_types, check_unlinked,
           check_empty_appendix, check_tcs_coverage, check_range_lengths, check_side_sums, check_total_rows,
           check_clearances, check_design_speed, check_horizontal_radius, check_gradients, check_vertical_k,
-          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers, check_furniture_structures, check_sign_counts]
+          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers, check_furniture_structures, check_sign_counts,
+          check_project_identity, check_slide_structures, check_cost_abstract]
 # check_profile_grades is not run: the drawings show separate LHS and RHS profiles (two
 # 'VERTICAL ALIGNMENT' bands) while the curve report has one profile, so the comparison
 # needs the band that the curve report describes before it can be trusted.

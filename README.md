@@ -147,7 +147,7 @@ Python venv, folder structure, `.gitignore` that keeps the sample data out of gi
 | compliance | underpass clearances vs Schedule B §2.6.2; IRC:SP:84 design speed (vs the Schedule D deviation list), minimum radius, gradients; vertical-curve K vs the DPR's stated minimum |
 | data integrity | formula-error cells (#REF!, #N/A, ...) in the DPR spreadsheets; curve data not stated |
 
-On the sample DPR: **140 findings** (4 Critical, 70 Major, 55 Minor, 11 Advisory). Count, arithmetic, numbering
+On the sample DPR: **144 findings** (4 Critical, 74 Major, 55 Minor, 11 Advisory). Count, arithmetic, numbering
 and empty-appendix findings were confirmed by hand against the PDF text. Completeness findings are
 medium confidence because they depend on the chainage map.
 
@@ -197,6 +197,14 @@ medium confidence because they depend on the chainage map.
 - Signs: chevron signs detected as vector symbols (yellow plate pieces clustered; 31 of 31 found on an
   overlay check of sheet 11). 918 drawn vs 550 in Schedule C (400 single + 150 double) - reported, medium
   confidence. Other sign types (warning, speed limit, hazard markers) not counted yet.
+
+### Stage D – PATSC slides and cost estimate (`src/slides.py`, `src/excel.py`)
+- Reads the 39 PATSC slides: texts, structure tables (64 rows), cost abstract (37 lines); and the cost
+  estimate's RECAP sheet.
+- Checks: project identity on every slide (slide 1 describes "Bijni to Mandi section of NH-20");
+  slide structure tables vs Schedule B (3 disagreements, e.g. 138+830 is 2 x 6 m on the slide and the
+  drawing but 2 x 5 m in Schedule B); slide cost lines vs RECAP (all match); RECAP total vs sub-estimates.
+- Not done yet: BOQ quantities vs schedules; main report facts.
 
 ### Phase 5 – evidence and export (`src/report.py`)
 - Locates each cited value on its PDF page (chainage, label or number; serial numbers as whole

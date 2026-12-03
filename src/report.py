@@ -25,7 +25,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 from drawings import DRAWINGS, DRAWING_NAMES
 from reports import REPORTS, REPORT_NAMES
-from excel import XLSX, XLSX_NAMES
+from excel import POINTER_SOURCES as XLSX, XLSX_NAMES
 from reader import DOCS
 
 ROOT = Path(__file__).resolve().parents[1]
