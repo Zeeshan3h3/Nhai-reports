@@ -49,6 +49,11 @@ severity:
   slide_structure_not_in_schedule: Minor
   slide_cost_mismatch: Major
   recap_total_mismatch: Major
+  boq_line_arithmetic: Minor
+  boq_total_mismatch: Minor
+  boq_vs_recap: Major
+  boq_numbering: Minor
+  boq_quantity_vs_schedule: Major
 
 # Two stretches closer than this (m) are treated as one; uncovered bits shorter than this are ignored.
 speed_stretch_tolerance_m: 50

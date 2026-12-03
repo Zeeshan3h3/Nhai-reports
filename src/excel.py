@@ -95,6 +95,52 @@ def recap_rows(sheet: str = "RECAP (HAM)") -> list[dict]:
     return out
 
 
+def abstract_sheets() -> list[dict]:
+    """Sub-estimate abstract sheets of the cost estimate: lines (qty, unit, description, rate, amount) and total.
+
+    A sheet counts as an abstract when one of its first rows says "Sub Estimate No. <id>" and a header row
+    names quantity, rate and amount columns. Cells showing formula errors are kept as text so a line whose
+    amount is #REF! is reported as unverifiable rather than skipped silently.
+    """
+    wb = openpyxl.load_workbook(XLSX["costXL"], read_only=True, data_only=True)
+    out = []
+    for ws in wb.worksheets:
+        rows = list(ws.iter_rows(values_only=True, max_row=400))
+        head_text = " ".join(str(c) for r in rows[:4] for c in r if c is not None)
+        sub = re.search(r"Sub Estimate No\.?\s*(\w+)\s*:\s*([^\n]+?)(?:\s{2,}|$)", head_text)
+        if not sub:
+            continue
+        header_i = next((i for i, r in enumerate(rows[:8])
+                         if any(isinstance(c, str) and c.strip().lower() in ("quantity", "qty") for c in r)
+                         and any(isinstance(c, str) and c.strip().lower() == "rate" for c in r)), None)
+        if header_i is None:
+            continue
+        cols = {str(c).strip().lower(): j for j, c in enumerate(rows[header_i]) if c is not None}
+        qj = cols.get("quantity", cols.get("qty"))
+        rj, aj = cols.get("rate"), cols.get("amount")
+        uj = cols.get("unit.", cols.get("unit"))
+        dj = next((j for k, j in cols.items() if k.startswith("description")), None)
+        if None in (qj, rj, aj):
+            continue
+        lines, total = [], None
+        for i, r in enumerate(rows[header_i + 1:], start=header_i + 2):
+            first = " ".join(str(c) for c in r[:3] if c is not None)
+            if re.search(r"total", first, re.I):
+                # the total sits in the Amount column; fall back to the last number on the row
+                value = r[aj] if isinstance(r[aj], (int, float)) else next(
+                    (c for c in reversed(r) if isinstance(c, (int, float))), None)
+                total = {"row": i, "value": value}
+                break
+            q, rate, amt = r[qj], r[rj], r[aj]
+            if rate is None or (q is None and amt is None):
+                continue
+            lines.append({"row": i, "qty": q, "unit": r[uj] if uj is not None else None,
+                          "description": str(r[dj])[:200] if dj is not None and r[dj] else "", "rate": rate, "amount": amt})
+        out.append({"sheet": ws.title.strip(), "sub_no": sub.group(1), "title": sub.group(2).strip()[:60],
+                    "lines": lines, "total": total})
+    return out
+
+
 def error_cells(codes: list[str]) -> dict[str, dict[str, dict]]:
     """Formula errors per workbook and sheet: {doc: {sheet: {code: [cell, ...]}}}."""
     out: dict[str, dict[str, dict]] = {}

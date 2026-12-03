@@ -1072,6 +1072,102 @@ def check_cost_abstract(**_):
     return out
 
 
+def _xl_ev(sheet: str, row: int, value: str) -> dict:
+    return {"doc": "costXL", "page": row, "section": sheet, "table_title": "", "item_id": f"{sheet}!{row}",
+            "chainage": "", "value": value, "xlsx": True}
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{3,}", text.lower()) if w not in ("sub", "estimate", "work", "road", "the", "and")}
+
+
+def check_boq(items, **_):
+    """Stage D: the cost estimate's abstract sheets - line arithmetic, totals, RECAP, numbering, quantities."""
+    import excel
+    sheets = excel.abstract_sheets()
+    recap = [r for r in excel.recap_rows() if r["description"].startswith("Sub Estimate")]
+    out, numbering = [], []
+    # which RECAP lines some abstract reproduces exactly: other abstracts mapped to them are stale copies
+    def abstract_amount(s):
+        line_sum = sum(l["amount"] for l in s["lines"] if isinstance(l["amount"], (int, float)))
+        total = s["total"]["value"] if s["total"] and isinstance(s["total"]["value"], (int, float)) else None
+        return total if total is not None and total > 0.01 * max(line_sum, 1) else line_sum
+    exact = {r["row"] for r in recap for s in sheets if abs(abstract_amount(s) - r["crore"] * 1e7) <= max(100.0, r["crore"] * 10)}
+    for s in sheets:
+        # skip the column-numbering row under each header (1 2 3 ... 8)
+        nums = [l for l in s["lines"] if all(isinstance(l[k], (int, float)) for k in ("qty", "rate", "amount"))
+                and not all(float(l[k]).is_integer() and l[k] <= 20 for k in ("qty", "rate", "amount"))]
+        unverifiable = [l for l in s["lines"] if not all(isinstance(l[k], (int, float)) for k in ("qty", "rate", "amount"))]
+        bad = [l for l in nums if abs(l["qty"] * l["rate"] - l["amount"]) > max(1.0, abs(l["amount"]) * 0.001)]
+        if bad:
+            out.append(finding(
+                "boq_line_arithmetic", "arithmetic",
+                f"Cost estimate '{s['sheet']}': {len(bad)} line(s) where quantity × rate ≠ amount",
+                "; ".join(f"row {l['row']}: {l['qty']:g} × {l['rate']:g} = {l['qty'] * l['rate']:,.0f}, amount shows {l['amount']:,.0f}"
+                          for l in bad[:3]) + ".",
+                [_xl_ev(s["sheet"], l["row"], f"{l['qty']:g} × {l['rate']:g} vs {l['amount']:,.0f}") for l in bad[:2]],
+                "Each abstract line must equal quantity × rate", "Correct the quantity, rate or amount."))
+        line_sum = sum(l["amount"] for l in s["lines"] if isinstance(l["amount"], (int, float)))
+        total = s["total"]["value"] if s["total"] and isinstance(s["total"]["value"], (int, float)) else None
+        plausible = total is not None and total > 0.01 * max(line_sum, 1)
+        if plausible and not unverifiable and abs(total - line_sum) > max(10.0, abs(total) * 1e-6):
+            out.append(finding(
+                "boq_total_mismatch", "arithmetic",
+                f"Cost estimate '{s['sheet']}': total {total:,.0f} ≠ sum of its lines {line_sum:,.0f}",
+                f"The abstract's total differs from the sum of its line amounts by {total - line_sum:+,.0f} rupees.",
+                [_xl_ev(s["sheet"], s["total"]["row"], f"total {total:,.0f}")],
+                "An abstract's total must equal the sum of its lines", "Recompute the total."))
+        # the RECAP sub-estimate this abstract feeds, matched by title words (sub-estimate numbers disagree)
+        best = max(recap, key=lambda r: len(_words(r["description"]) & _words(s["title"])), default=None)
+        if not best or len(_words(best["description"]) & _words(s["title"])) < 1:
+            continue
+        rec_no = re.search(r"No\.?\s*(\w+)", best["description"]).group(1)
+        if rec_no != s["sub_no"]:
+            numbering.append((s, best, rec_no))
+        mine = total if plausible else line_sum
+        rec = best["crore"] * 1e7
+        comparable = not unverifiable and (plausible or len(s["lines"]) >= 2) and best["row"] not in exact
+        if comparable and abs(mine - rec) > max(100.0, rec * 1e-6):
+            out.append(finding(
+                "boq_vs_recap", "arithmetic",
+                f"Cost estimate: '{s['sheet']}' gives {mine / 1e7:.2f} cr, RECAP '{best['description'][:40]}' {best['crore']:.2f} cr",
+                f"The abstract sheet {'total' if plausible else 'line amounts add up to'} {mine:,.0f} rupees, but the "
+                f"recapitulation sheet carries {rec:,.0f} for the same sub-estimate (difference {mine - rec:+,.0f})."
+                + ("" if plausible else " The abstract's own total cell could not be read, so the line sum is used."),
+                [_xl_ev(s["sheet"], s["total"]["row"] if s["total"] else (s["lines"][0]["row"] if s["lines"] else 1),
+                        f"{mine:,.0f}"),
+                 _xl_ev(best["sheet"], best["row"], f"{best['crore']:.2f} cr")],
+                "The recapitulation must carry each abstract's amount",
+                "Reconcile the abstract with the RECAP sheet.", confidence="high" if plausible else "medium"))
+    if numbering:
+        out.append(finding(
+            "boq_numbering", "consistency",
+            f"Cost estimate: {len(numbering)} abstract sheet(s) carry a different sub-estimate number than RECAP",
+            "; ".join(f"'{s['sheet']}' says No. {s['sub_no']}, RECAP lists it as No. {n}" for s, _, n in numbering[:6]) + ".",
+            [_xl_ev(s["sheet"], 1, f"Sub Estimate No. {s['sub_no']}") for s, _, _ in numbering[:2]],
+            "Sub-estimate numbers must be the same in the abstracts and the recapitulation",
+            "Renumber the abstract sheets to match RECAP.", confidence="high"))
+    # quantity vs schedule: RCC crash barrier with friction slab at RE-wall approaches vs Schedule B 8.4
+    barrier = next((l for s in sheets for l in s["lines"]
+                    if isinstance(l["qty"], (int, float)) and "crash barrier" in l["description"].lower()
+                    and "fri" in l["description"].lower() and str(l["unit"]).lower().startswith("met")), None)
+    sched = [i for i in items if i["kind"] == "safety_barrier" and i["tag"] == "concrete_single"]
+    if barrier and sched:
+        sched_len = sum((num(i["attrs"].get("length_lhs")) or 0) + (num(i["attrs"].get("length_rhs")) or 0) for i in sched)
+        if abs(barrier["qty"] - sched_len) > 0.01 * sched_len:
+            sheet = next(s["sheet"] for s in sheets if barrier in s["lines"])
+            out.append(finding(
+                "boq_quantity_vs_schedule", "consistency",
+                f"Concrete crash barrier with friction slab: {barrier['qty']:,.0f} m in the cost estimate, {sched_len:,.0f} m in Schedule B",
+                f"Schedule B §8.4 lists {len(sched)} stretches of concrete single-faced barrier with friction slab totalling "
+                f"{sched_len:,.0f} m (both sides); the cost estimate prices {barrier['qty']:,.0f} m "
+                f"({barrier['qty'] - sched_len:+,.0f} m).",
+                [_xl_ev(sheet, barrier["row"], f"{barrier['qty']:,.0f} m"), ev(sched[0], "Schedule B §8.4 barrier list")],
+                "The estimate must price the quantities the schedule of works requires",
+                "Reconcile the barrier length in the estimate with Schedule B.", confidence="medium"))
+    return out
+
+
 def check_gradients(alignment, **_):
     out, rule = [], IRC["gradient"]
     points = [p for p in alignment["vertical"] if isinstance(p["grade_out"], (int, float))]
@@ -1187,7 +1283,7 @@ CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_ju
           check_empty_appendix, check_tcs_coverage, check_range_lengths, check_side_sums, check_total_rows,
           check_clearances, check_design_speed, check_horizontal_radius, check_gradients, check_vertical_k,
           check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers, check_furniture_structures, check_sign_counts,
-          check_project_identity, check_slide_structures, check_cost_abstract]
+          check_project_identity, check_slide_structures, check_cost_abstract, check_boq]
 # check_profile_grades is not run: the drawings show separate LHS and RHS profiles (two
 # 'VERTICAL ALIGNMENT' bands) while the curve report has one profile, so the comparison
 # needs the band that the curve report describes before it can be trusted.

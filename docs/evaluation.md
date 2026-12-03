@@ -12,7 +12,7 @@ sample itself. Every number below is reproducible with the commands in the last 
 | Rows located on their page | **99.9%** (1,334 / 1,336 items with a chainage) | same |
 | Planted-error recall | **18 / 18** caught (10 schedule, 4 IRC/alignment, 3 drawing, 1 pavement) | `tests/inject_errors.py`: 14 known errors planted, full re-run |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical in both documents | `src/linker.py` |
-| Precision of findings | **pending officer review** (139 findings) | review screen verdicts → `src/evaluate.py` |
+| Precision of findings | **pending officer review** (146 findings) | review screen verdicts → `src/evaluate.py` |
 | Run time | **75 s** for the full pipeline on a laptop (reader 60 s, report 12 s, items + linking + checks 3 s) | `tests/time_pipeline.py` |
 
 ## 1. Extraction
@@ -75,8 +75,8 @@ and in the Schedule C sign list).
 
 ## 4. Findings and precision
 
-The checks raise **105 findings** on the sample DPR: 4 Critical, 60 Major, 30 Minor, 11 Advisory (after adding the
-plan & profile drawing checks and correcting the curve-report reader).
+The checks raise **146 findings** on the sample DPR: 4 Critical, 75 Major, 56 Minor, 11 Advisory (after adding the
+drawing, pavement report, road furniture, PATSC slide, cost estimate and BOQ checks).
 
 | Family | Findings | Confidence |
 |---|---|---|
@@ -106,7 +106,7 @@ Confirmed by hand against the PDF text so far: both summary-count mismatches in 
 appendix page, a guard-rail row where LHS + RHS ≠ total, the retaining-wall total 3 m off the sum of
 its 259 rows, a rebuilt box culvert smaller than the existing one, and the skipped serial numbers.
 
-**Precision for all 61 findings is pending the officer review** in the review screen; this section
+**Precision for all 146 findings is pending the officer review** in the review screen; this section
 will be updated with overall precision and precision per family once verdicts are recorded.
 Completeness findings are expected to be the weakest, because they depend on the existing → design
 chainage map (see limitations).
@@ -123,14 +123,16 @@ of about 2 km, likely a structure moved to a new location).
   should relate them is empty in the sample. The map is rebuilt from anchors (project ends, realignment,
   bypass, matched bridges). A local shift larger than the matching distance (60 m for culverts) can turn
   a real match into a "not covered" finding.
-- **Drawings are not read.** Plan and profile, cross-section and road-furniture drawings are not used yet.
+- **Drawings are read in part.** Plan & profile curve boxes and culverts, TCS layers, road-furniture structure tables and
+  chevron signs are read; other sign types and dimensioned widths are not yet.
+- **BOQ.** Only the crash-barrier quantity is compared with the schedules; BOQ sheets with #REF! lines are reported
+  as unverifiable, not checked.
 - **IRC edition.** IRC limits come from IRC:SP:84-2014 (the free public copy); the schedules cite the 2019
   edition. Every compliance finding names the 2014 edition; values should be confirmed against 2019.
 - **Vertical curves.** IRC:SP:84 refers vertical-curve design to IRC:SP:23, which was not available, so K values
   are checked against the minimum the DPR's own curve report states, not against IRC:SP:23 directly.
 - **Messy tables.** Schedule A utility tables (Annex III) extract with merged columns; their totals are skipped.
   Rows with two values in one column (LHS/RHS deck widths) keep only the first.
-- **Schedules C and D** are extracted but not yet mapped to item kinds or checked, apart from numbering.
 - **One sample.** All numbers are measured on one DPR. Section mappings live in config files, so another
   DPR mainly needs config changes, but this has not yet been tried.
 

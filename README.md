@@ -147,7 +147,7 @@ Python venv, folder structure, `.gitignore` that keeps the sample data out of gi
 | compliance | underpass clearances vs Schedule B §2.6.2; IRC:SP:84 design speed (vs the Schedule D deviation list), minimum radius, gradients; vertical-curve K vs the DPR's stated minimum |
 | data integrity | formula-error cells (#REF!, #N/A, ...) in the DPR spreadsheets; curve data not stated |
 
-On the sample DPR: **144 findings** (4 Critical, 74 Major, 55 Minor, 11 Advisory). Count, arithmetic, numbering
+On the sample DPR: **146 findings** (4 Critical, 75 Major, 56 Minor, 11 Advisory). Count, arithmetic, numbering
 and empty-appendix findings were confirmed by hand against the PDF text. Completeness findings are
 medium confidence because they depend on the chainage map.
 
@@ -204,7 +204,12 @@ medium confidence because they depend on the chainage map.
 - Checks: project identity on every slide (slide 1 describes "Bijni to Mandi section of NH-20");
   slide structure tables vs Schedule B (3 disagreements, e.g. 138+830 is 2 x 6 m on the slide and the
   drawing but 2 x 5 m in Schedule B); slide cost lines vs RECAP (all match); RECAP total vs sub-estimates.
-- Not done yet: BOQ quantities vs schedules; main report facts.
+- BOQ (cost estimate sub-estimate abstracts): line arithmetic (qty x rate = amount), abstract total vs its
+  lines, abstract total vs RECAP, sub-estimate numbering vs RECAP, and BOQ quantity vs Schedule B. Column-numbering
+  rows, sheets with #REF! lines and stale duplicate abstracts are skipped so they do not raise false findings.
+  Real findings: crash barrier with friction slab 25,230 m in the BOQ vs 25,680 m in Schedule B; 6 abstract sheets
+  carry a different sub-estimate number than RECAP.
+- Not done yet: other BOQ quantities (earthwork, pavement layers, culverts) vs schedules and drawings; main report facts.
 
 ### Phase 5 – evidence and export (`src/report.py`)
 - Locates each cited value on its PDF page (chainage, label or number; serial numbers as whole
@@ -237,7 +242,7 @@ medium confidence because they depend on the chainage map.
 | Planted-error recall | 18 / 18 known errors caught (schedule, IRC/alignment, drawing, pavement, structure-table cases) |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical |
 | Run time | ~75 s for the full pipeline on a laptop |
-| Precision | pending officer review of the 106 findings in the review screen |
+| Precision | pending officer review of the 146 findings in the review screen |
 
 - `evaluate.py` looks up every extracted number on its PDF row automatically, and reads precision
   from the officer verdicts.
@@ -254,9 +259,9 @@ medium confidence because they depend on the chainage map.
 |---|---|---|
 | 4 (rules) | Confirm IRC limits against the 2019 edition of IRC:SP:84; vertical-curve K against IRC:SP:23 itself; spiral and superelevation checks once the data is available | partly done – SP:84-2014 rules implemented |
 | 3 / 4 | Link more documents: DPR main report structure tables, PATSC slides, cost estimate (Excel), Schedule C facilities | to do |
-| 4 | Cost-estimate arithmetic (abstracts = sum of items; PATSC cost = estimate) | to do |
+| 4 | Cost-estimate arithmetic (abstracts = sum of items; PATSC cost = estimate) | done (stage D) |
 | 6 | Review screen: observation letter in Word format; open the PDF page from the evidence | optional extras |
-| 7 | Record officer verdicts for all 72 findings and report precision (overall and per family) | in progress – measurement built, review pending |
+| 7 | Record officer verdicts for all 146 findings and report precision (overall and per family) | in progress – measurement built, review pending |
 | 8 | Concept note, technical documentation, demo video, sample outputs, packaged code | to do |
 | later | Optional local LLM (Ollama) to word observations, never to add facts; reading drawings (plan & profile) | stretch |
 
