@@ -147,7 +147,7 @@ Python venv, folder structure, `.gitignore` that keeps the sample data out of gi
 | compliance | underpass clearances vs Schedule B §2.6.2; IRC:SP:84 design speed (vs the Schedule D deviation list), minimum radius, gradients; vertical-curve K vs the DPR's stated minimum |
 | data integrity | formula-error cells (#REF!, #N/A, ...) in the DPR spreadsheets; curve data not stated |
 
-On the sample DPR: **146 findings** (4 Critical, 75 Major, 56 Minor, 11 Advisory). Count, arithmetic, numbering
+On the sample DPR: **153 findings** (4 Critical, 82 Major, 56 Minor, 11 Advisory). Count, arithmetic, numbering
 and empty-appendix findings were confirmed by hand against the PDF text. Completeness findings are
 medium confidence because they depend on the chainage map.
 
@@ -209,7 +209,14 @@ medium confidence because they depend on the chainage map.
   rows, sheets with #REF! lines and stale duplicate abstracts are skipped so they do not raise false findings.
   Real findings: crash barrier with friction slab 25,230 m in the BOQ vs 25,680 m in Schedule B; 6 abstract sheets
   carry a different sub-estimate number than RECAP.
-- Not done yet: other BOQ quantities (earthwork, pavement layers, culverts) vs schedules and drawings; main report facts.
+- BOQ quantities vs schedules (`check_boq_quantities`): nine like-for-like pairs (kilometre, hectometre and 5th-km
+  stones, solar blinkers, road studs, bus bays, tree planting, metal beam and concrete median barriers). Real
+  findings: kilometre stones 88 vs 112 in Schedule C; hectometre stones 452 vs 320; solar blinkers 124 vs 85;
+  road studs 23,170 vs 30,027; bus bays 7 vs 21 bus shelter locations; metal beam barrier 22,808 m vs 21,790 m;
+  concrete median barrier 48,199 m vs 50,620 m. Tree planting and 5th-km stones match.
+- Not done yet: volume items (earthwork, pavement layers, concrete) need area x thickness from the cross-sections
+  and are not compared; sign BOQ lines are grouped by plate shape, Schedule C by sign type, so they are not paired;
+  main report facts.
 
 ### Phase 5 – evidence and export (`src/report.py`)
 - Locates each cited value on its PDF page (chainage, label or number; serial numbers as whole
@@ -242,7 +249,7 @@ medium confidence because they depend on the chainage map.
 | Planted-error recall | 18 / 18 known errors caught (schedule, IRC/alignment, drawing, pavement, structure-table cases) |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical |
 | Run time | ~75 s for the full pipeline on a laptop |
-| Precision | pending officer review of the 146 findings in the review screen |
+| Precision | pending officer review of the 153 findings in the review screen |
 
 - `evaluate.py` looks up every extracted number on its PDF row automatically, and reads precision
   from the officer verdicts.
@@ -261,7 +268,7 @@ medium confidence because they depend on the chainage map.
 | 3 / 4 | Link more documents: DPR main report structure tables, PATSC slides, cost estimate (Excel), Schedule C facilities | to do |
 | 4 | Cost-estimate arithmetic (abstracts = sum of items; PATSC cost = estimate) | done (stage D) |
 | 6 | Review screen: observation letter in Word format; open the PDF page from the evidence | optional extras |
-| 7 | Record officer verdicts for all 146 findings and report precision (overall and per family) | in progress – measurement built, review pending |
+| 7 | Record officer verdicts for all 153 findings and report precision (overall and per family) | in progress – measurement built, review pending |
 | 8 | Concept note, technical documentation, demo video, sample outputs, packaged code | to do |
 | later | Optional local LLM (Ollama) to word observations, never to add facts; reading drawings (plan & profile) | stretch |
 

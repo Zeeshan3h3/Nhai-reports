@@ -1168,6 +1168,105 @@ def check_boq(items, **_):
     return out
 
 
+def _schc_rows(index, section: str):
+    """Raw rows (dicts) of the Schedule C tables in one section."""
+    rows = []
+    for entry in index:
+        if entry["doc"] == "schC" and entry["section"] == section:
+            with open(ROOT / "out/raw" / entry["file"], encoding="utf-8") as f:
+                rows += list(csv.DictReader(f))
+    return rows
+
+
+def _schc_named(index, section: str, prefix: str):
+    """Schedule C 'Item / Number' row whose item starts with the prefix -> (number, row)."""
+    for r in _schc_rows(index, section):
+        if str(r.get("Item", "")).strip().lower().startswith(prefix.lower()):
+            for key in ("Number", "Number/ Length (m)", "Chainage / Number"):
+                if num(r.get(key)) is not None:
+                    return num(r[key]), r
+    return None, None
+
+
+def _schc_sum(index, section: str, column: str, skip_first_col=None, exclude=None):
+    """Sum of a numeric column over the Schedule C tables in one section -> (sum, first row, rows counted)."""
+    rows = [r for r in _schc_rows(index, section) if num(r.get(column)) is not None]
+    if skip_first_col:  # keep numbered rows only: drops "Total" rows
+        rows = [r for r in rows if r.get(skip_first_col, "").strip().rstrip(".").isdigit()]
+    if exclude:
+        rows = [r for r in rows if not any(exclude.lower() in str(v).lower() for v in r.values())]
+    return (sum(num(r[column]) for r in rows), rows[0], len(rows)) if rows else (None, None, 0)
+
+
+def check_boq_quantities(items, index, **_):
+    """Stage D: quantities priced in the BOQ abstracts vs the quantities the schedules require.
+
+    Each pair names a BOQ line (by words in its description) and the schedule quantity it must cover. Only
+    like-for-like units are compared (numbers with numbers, metres with metres); a difference above 1% is reported.
+    """
+    import excel
+    sheets = excel.abstract_sheets()
+    lines = [(s["sheet"], l) for s in sheets for l in s["lines"] if isinstance(l["qty"], (int, float))]
+
+    def boq(*words):
+        return next(((sh, l) for sh, l in lines if all(w in l["description"].lower() for w in words)), None)
+
+    def sched_b(tags):
+        rows = [i for i in items if i["kind"] == "safety_barrier" and i["tag"] in tags]
+        total = sum(num(i["attrs"].get("total_length")) or num(i["attrs"].get("length")) or
+                    (num(i["attrs"].get("length_lhs")) or 0) + (num(i["attrs"].get("length_rhs")) or 0) for i in rows)
+        return (total, ev(rows[0], "Schedule B §8.4 barrier list"), f"Schedule B §8.4 ({len(rows)} stretches)") if rows else None
+
+    def sched_c(section, value, row, label, search):
+        if value is None:
+            return None
+        item = {"doc": "schC", "page": int(row["page"]), "section": section, "table_title": "",
+                "item_id": f"schC-{section}-{search[:12]}", "ch_start": None, "ch_basis": ""}
+        return value, {**ev(item, f"{value:,.0f}"), "search": search}, label
+
+    def named(section, prefix):
+        v, r = _schc_named(index, section, prefix)
+        return sched_c(section, v, r, f"Schedule C §{section} '{prefix}'", prefix) if r else None
+
+    def summed(section, column, label, search, skip="Sr. No.", exclude=None):
+        v, r, n = _schc_sum(index, section, column, skip, exclude)
+        return sched_c(section, v, r, f"Schedule C §{section} {label} ({n} rows)", search) if r else None
+
+    studs = summed("3.5", "Number", "road studs, white + red + amber + green", "Road Studs",
+                   skip="Sr. No. A– For 4 Lane Projects (Main carriageway and Service Road)", exclude="Solar")
+    pairs = [
+        ("Kilometre stones", "nos", boq("kilo metre stone"), named("3.1", "Kilometres Marker")),
+        ("Hectometre stones", "nos", boq("hecto metre stone"), named("3.1", "Hectometre Marker")),
+        ("5th kilometre stones", "nos", boq("5th kilometre stone"), named("3.1", "5th Kilometre")),
+        ("Solar blinkers", "nos", boq("solar blinker"), named("3.4", "Solar Blinkers")),
+        ("Road studs (raised pavement markers)", "nos", boq("reflective pavement markers"), studs),
+        ("Bus bays / bus shelters", "nos", boq("bus lay bay"), summed("6.1", "Nos.", "bus shelter locations", "Bus Shelter")),
+        ("Roadside tree planting", "nos", boq("planting of trees"), summed("11", "Nos. of Trees", "tree stretches", "Nos. of Trees")),
+        ("Metal beam crash barrier", "m", boq("metal beam crash barrier"), sched_b({"shoulder_metal", "median_metal"})),
+        ("Concrete median barrier", "m", boq("new jersey crash barrier"), sched_b({"concrete_double_median"})),
+    ]
+    out = []
+    for name, unit, b, s in pairs:
+        if not b or not s or not s[0]:
+            continue
+        (sheet, line), (need, s_ev, label) = b, s
+        if abs(line["qty"] - need) <= 0.01 * need:
+            continue
+        short = line["qty"] < need
+        out.append(finding(
+            "boq_quantity_vs_schedule", "consistency",
+            f"{name}: {line['qty']:,.0f} {unit} in the cost estimate, {need:,.0f} {unit} in {label.split(' §')[0]}",
+            f"{label} requires {need:,.0f} {unit}; the cost estimate ('{sheet}', row {line['row']}) prices "
+            f"{line['qty']:,.0f} {unit} ({line['qty'] - need:+,.0f}, {100 * (line['qty'] - need) / need:+.0f}%). "
+            + ("The estimate is short of the scope, so the project cost is understated."
+               if short else "The estimate prices more than the schedule asks for."),
+            [_xl_ev(sheet, line["row"], f"{line['qty']:,.0f} {unit}"), s_ev],
+            "The estimate must price the quantities the schedule of works requires",
+            f"Reconcile the {name.lower()} quantity in the estimate with the schedule.",
+            confidence="medium"))
+    return out
+
+
 def check_gradients(alignment, **_):
     out, rule = [], IRC["gradient"]
     points = [p for p in alignment["vertical"] if isinstance(p["grade_out"], (int, float))]
@@ -1283,7 +1382,7 @@ CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_ju
           check_empty_appendix, check_tcs_coverage, check_range_lengths, check_side_sums, check_total_rows,
           check_clearances, check_design_speed, check_horizontal_radius, check_gradients, check_vertical_k,
           check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers, check_furniture_structures, check_sign_counts,
-          check_project_identity, check_slide_structures, check_cost_abstract, check_boq]
+          check_project_identity, check_slide_structures, check_cost_abstract, check_boq, check_boq_quantities]
 # check_profile_grades is not run: the drawings show separate LHS and RHS profiles (two
 # 'VERTICAL ALIGNMENT' bands) while the curve report has one profile, so the comparison
 # needs the band that the curve report describes before it can be trusted.
