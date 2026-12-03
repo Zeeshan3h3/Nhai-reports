@@ -147,7 +147,7 @@ Python venv, folder structure, `.gitignore` that keeps the sample data out of gi
 | compliance | underpass clearances vs Schedule B §2.6.2; IRC:SP:84 design speed (vs the Schedule D deviation list), minimum radius, gradients; vertical-curve K vs the DPR's stated minimum |
 | data integrity | formula-error cells (#REF!, #N/A, ...) in the DPR spreadsheets; curve data not stated |
 
-On the sample DPR: **139 findings** (4 Critical, 69 Major, 55 Minor, 11 Advisory). Count, arithmetic, numbering
+On the sample DPR: **140 findings** (4 Critical, 70 Major, 55 Minor, 11 Advisory). Count, arithmetic, numbering
 and empty-appendix findings were confirmed by hand against the PDF text. Completeness findings are
 medium confidence because they depend on the chainage map.
 
@@ -194,7 +194,9 @@ medium confidence because they depend on the chainage map.
   structure). Finds e.g. the bridge at 138+830 rebuilt as 2 x 6 m on the drawing but 2 x 5 m in Schedule B.
 - The 81 tables that give both chainages validate the existing -> design chainage map: median error
   9.7 m, 90% within 31 m.
-- Not done yet: counting signs (vector symbols) against Schedule C.
+- Signs: chevron signs detected as vector symbols (yellow plate pieces clustered; 31 of 31 found on an
+  overlay check of sheet 11). 918 drawn vs 550 in Schedule C (400 single + 150 double) - reported, medium
+  confidence. Other sign types (warning, speed limit, hazard markers) not counted yet.
 
 ### Phase 5 – evidence and export (`src/report.py`)
 - Locates each cited value on its PDF page (chainage, label or number; serial numbers as whole

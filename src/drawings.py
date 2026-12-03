@@ -256,6 +256,51 @@ def structure_tables(refresh: bool = False) -> list[dict]:
     return out
 
 
+CHEVRON_YELLOW = (1.0, 0.75, 0.0)
+
+
+def chevron_signs(refresh: bool = False) -> list[dict]:
+    """Chevron signs on the road furniture sheets, found as vector symbols.
+
+    A chevron sign is a yellow plate (fill 1.0/0.75/0.0) with a black arrow. Only the yellow pieces are
+    clustered (pieces within 1.5 pt join), so road lines or posts touching a sign cannot merge
+    neighbouring signs; a plate is 9-22 pt across. A double-chevron sign is one plate and counts once.
+    Checked by overlaying the detections on sheet 11 (31 of 31 visible chevrons found).
+    """
+    path = DRAWINGS["rfDWG"]
+    cache = CACHE / "chevrons.json"
+    if cache.exists() and not refresh and cache.stat().st_mtime > path.stat().st_mtime:
+        return json.loads(cache.read_text(encoding="utf-8"))
+    out = []
+    with pymupdf.open(path) as doc:
+        for page_no, page in enumerate(doc, start=1):
+            pieces = [pymupdf.Rect(p["rect"]) for p in page.get_drawings()
+                      if p.get("fill") is not None and tuple(round(x, 2) for x in p["fill"]) == CHEVRON_YELLOW
+                      and max(p["rect"].width, p["rect"].height) < 26]
+            parent = list(range(len(pieces)))
+
+            def find(i):
+                while parent[i] != i:
+                    parent[i] = parent[parent[i]]
+                    i = parent[i]
+                return i
+            for a, ra in enumerate(pieces):
+                grown = pymupdf.Rect(ra.x0 - 1.5, ra.y0 - 1.5, ra.x1 + 1.5, ra.y1 + 1.5)
+                for b in range(a + 1, len(pieces)):
+                    if grown.intersects(pieces[b]):
+                        parent[find(a)] = find(b)
+            plates: dict[int, pymupdf.Rect] = {}
+            for i, r in enumerate(pieces):
+                k = find(i)
+                plates[k] = r if k not in plates else plates[k] | r
+            for r in plates.values():
+                if 9 <= max(r.width, r.height) <= 22:
+                    out.append({"page": page_no, "bbox": [r.x0, r.y0, r.x1, r.y1]})
+    CACHE.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(out), encoding="utf-8")
+    return out
+
+
 if __name__ == "__main__":
     boxes = hip_boxes(refresh=True)
     print(f"{len(boxes)} curve boxes on the plan & profile sheets")

@@ -923,6 +923,55 @@ def check_furniture_structures(items, **_):
     return out
 
 
+def _schedule_c_count(index, names: list[str]):
+    """Quantities Schedule C states for the given sign names, read from its raw tables."""
+    found = []
+    for entry in index:
+        if entry["doc"] != "schC":
+            continue
+        with open(ROOT / "out/raw" / entry["file"], encoding="utf-8") as f:
+            for row in csv.reader(f):
+                cells = row[len(META):]
+                for n, cell in enumerate(cells):
+                    if cell.strip() in names:
+                        qty = next((num(c) for c in cells[n + 1:] if num(c) is not None), None)
+                        found.append({"name": cell.strip(), "qty": qty, "page": int(row[1]), "section": row[2]})
+    return found
+
+
+def check_sign_counts(index, **_):
+    """Stage C: chevron signs drawn on the road furniture sheets vs the quantity in Schedule C."""
+    import drawings
+    drawn = drawings.chevron_signs()
+    stated = _schedule_c_count(index, ["Single Chevron", "Double Chevron"])
+    if not drawn or not stated:
+        return []
+    total = sum(s["qty"] or 0 for s in stated)
+    if abs(len(drawn) - total) <= 0.1 * total:
+        return []
+    pages = defaultdict(int)
+    for c in drawn:
+        pages[c["page"]] += 1
+    busiest = max(pages, key=pages.get)
+    example = next(c for c in drawn if c["page"] == busiest)
+    item_c = {"doc": "schC", "page": stated[0]["page"], "section": stated[0]["section"], "table_title": "",
+              "item_id": "schC-chevrons", "ch_start": None, "ch_basis": ""}
+    item_d = {"doc": "rfDWG", "page": busiest, "section": "road furniture", "table_title": "",
+              "item_id": f"rf-p{busiest}", "ch_start": None, "ch_basis": ""}
+    return [finding(
+        "sign_count_mismatch", "consistency",
+        f"Chevron signs: {len(drawn)} drawn on the road furniture sheets, Schedule C provides {total:g}",
+        f"Schedule C lists " + " + ".join(f"{s['qty']:g} {s['name'].lower()}" for s in stated if s["qty"]) +
+        f" = {total:g} chevron signs. The road furniture drawings show {len(drawn)} chevron sign plates across "
+        f"{len(pages)} sheets (up to {pages[busiest]} on one sheet). Counted from the vector symbols; a few signs may "
+        "be counted twice where adjacent sheets overlap.",
+        [{**ev(item_c, f"{total:g} chevron signs"), "search": "Single Chevron"},
+         {**ev(item_d, f"{pages[busiest]} chevron signs on this sheet"), "bbox_hint": example["bbox"]}],
+        "Schedule C quantities must cover the signs shown on the drawings",
+        "Reconcile the chevron count: revise the Schedule C quantity or the signage drawings.",
+        confidence="medium")]
+
+
 def check_gradients(alignment, **_):
     out, rule = [], IRC["gradient"]
     points = [p for p in alignment["vertical"] if isinstance(p["grade_out"], (int, float))]
@@ -1037,7 +1086,7 @@ def check_curve_data_stated(alignment, **_):
 CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_junction_types, check_unlinked,
           check_empty_appendix, check_tcs_coverage, check_range_lengths, check_side_sums, check_total_rows,
           check_clearances, check_design_speed, check_horizontal_radius, check_gradients, check_vertical_k,
-          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers, check_furniture_structures]
+          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers, check_furniture_structures, check_sign_counts]
 # check_profile_grades is not run: the drawings show separate LHS and RHS profiles (two
 # 'VERTICAL ALIGNMENT' bands) while the curve report has one profile, so the comparison
 # needs the band that the curve report describes before it can be trusted.
