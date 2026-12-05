@@ -27,6 +27,8 @@ from pathlib import Path
 
 import yaml
 
+from diskcache import cached
+
 ROOT = Path(__file__).resolve().parents[1]
 CFG = yaml.safe_load((ROOT / "config/checks.yaml").read_text(encoding="utf-8"))
 SEV = CFG["severity"]
@@ -561,7 +563,12 @@ def check_governing_manual(**_):
     return [dict(f) for f in _governing_manual_findings()]
 
 
-@functools.lru_cache(maxsize=1)
+def _manual_sources():
+    from reader import DOCS
+    return [DOCS["schD"], DOCS["schB"]]
+
+
+@cached("governing_manual", _manual_sources)
 def _governing_manual_findings() -> tuple:
     """Reads two whole PDFs, so it runs once per process (the recall test re-runs checks many times)."""
     import pdfplumber
@@ -850,7 +857,8 @@ def check_furniture_structures(items, **_):
     """Stage C: the structure tables on the road furniture drawings vs Schedule B (proposed) and A (existing)."""
     import drawings
     tables = drawings.structure_tables()
-    kinds = {"box_culvert", "pipe_culvert", "minor_bridge", "major_bridge", "vup", "lvup", "pup", "canal_syphon"}
+    kinds = {"box_culvert", "pipe_culvert", "minor_bridge", "major_bridge", "vup", "lvup", "pup", "canal_syphon",
+             "fob", "flyover"}
     sched_b = [i for i in items if i["doc"] == "schB" and i["kind"] in kinds and i["ch_start"]]
     sched_a = [i for i in items if i["doc"] == "schA" and i["kind"] in ("culvert", "minor_bridge", "major_bridge") and i["ch_start"]]
     lo = min(t["proposed_ch"] for t in tables)
@@ -865,13 +873,17 @@ def check_furniture_structures(items, **_):
     def span_text(span):
         return f"{span[0]} x {span[1]:g} m" if span else "?"
 
+    def spans_text(t):  # a mixed arrangement (4 x 35 + 16 x 30 m) is shown whole
+        parts = t.get("proposed_spans") or ([t["proposed_span"]] if t.get("proposed_span") else [])
+        return " + ".join(f"{n} x {sp:g}" for n, sp in parts) + " m" if parts else "?"
+
     for t in tables:
         if not t["proposed_type"]:
             continue
         near = sorted((abs(i["ch_start"] - t["proposed_ch"]), n, i) for n, i in enumerate(sched_b)
                       if abs(i["ch_start"] - t["proposed_ch"]) <= 25 and n not in used
                       and (i["kind"] == t["proposed_type"] or {i["kind"], t["proposed_type"]} <= {"box_culvert", "pipe_culvert"}))
-        label = f"{t['proposed_type'].replace('_', ' ')} {span_text(t['proposed_span'])}, {t['action'] or '?'}"
+        label = f"{t['proposed_type'].replace('_', ' ')} {spans_text(t)}, {t['action'] or '?'}"
         if not near:
             out.append(finding(
                 "furniture_structure_not_in_schedule", "completeness",
@@ -899,7 +911,9 @@ def check_furniture_structures(items, **_):
                 "Drawings and the schedule of works must describe the same structure",
                 "Correct the drawing or the Schedule B entry.", chainage=i["ch_start"]))
         # existing side: the drawing's existing chainage and type should be in Schedule A
-        if t["existing_ch"]:
+        # (a new structure with no existing type has no existing side; on some sheets the proposed column
+        # is read twice, e.g. the flyover at 121+325)
+        if t["existing_ch"] and not (t["action"] == "new" and not t["existing_type"]):
             a = min(sched_a, key=lambda x: abs(x["ch_start"] - t["existing_ch"]), default=None)
             if a is None or abs(a["ch_start"] - t["existing_ch"]) > 15:
                 out.append(finding(
@@ -970,6 +984,109 @@ def check_sign_counts(index, **_):
         "Schedule C quantities must cover the signs shown on the drawings",
         "Reconcile the chevron count: revise the Schedule C quantity or the signage drawings.",
         confidence="medium")]
+
+
+ROMAN = re.compile(r"^(I|II|III|IV|V|VI|VII|VIII|V-I|V-II)$")
+
+
+def _schedule_c_sign_groups(index) -> dict:
+    """Schedule C clause 3.2 sign groups: {'I': {'name', 'qty', 'page', 'rows'}, 'II': ...} (the stated Total if any)."""
+    groups, current = {}, None
+    for entry in index:
+        if entry["doc"] != "schC":
+            continue
+        with open(ROOT / "out/raw" / entry["file"], encoding="utf-8") as f:
+            for row in csv.reader(f):
+                if row and row[0] == "doc" and len(row) > len(META) + 1:  # a group heading inside the column header
+                    m = re.match(r"Sr\.?\s*No\.?\s+(\S+)$", row[len(META)].strip())
+                    if m and ROMAN.match(m.group(1)):
+                        current = m.group(1)
+                        groups[current] = {"name": row[len(META) + 1].strip(), "page": None, "sum": 0.0,
+                                           "total": None, "rows": {}}
+                    continue
+                if len(row) < len(META) + 2 or row[2] != "3.2":
+                    continue
+                if current and groups[current]["page"] is None:
+                    groups[current]["page"] = int(row[1])
+                cells = row[len(META):]
+                sr, name = cells[0].strip(), cells[1].strip()
+                if ROMAN.match(sr):
+                    current = sr
+                    groups[sr] = {"name": name, "page": int(row[1]), "sum": 0.0, "total": None, "rows": {}}
+                    continue
+                if current is None:
+                    continue
+                qty = num(cells[2]) if len(cells) > 2 else None
+                if name.lower().startswith("total"):
+                    groups[current]["total"] = qty
+                elif qty is not None:
+                    groups[current]["sum"] += qty
+                    groups[current]["rows"][name] = qty
+    for g in groups.values():
+        g["qty"] = g["total"] if g["total"] is not None else g["sum"]
+    return groups
+
+
+SIGN_GROUPS = [  # (Schedule C group, how it is named, labels drawn on the sheets that belong to it)
+    ("I", "regulatory / mandatory signs", ["stop", "give_way", "prohibitory_or_mandatory_circle", "speed_limit",
+                                           "no_parking", "height_limit"]),
+    ("II", "cautionary / warning signs", ["warning_triangle"]),
+    ("IV", "object hazard markers", ["object_hazard_marker"]),
+]
+
+
+def check_sign_inventory(index, **_):
+    """Stage C (signs): sign symbols on the road furniture sheets, classified by a vision model, vs Schedule C."""
+    import llm
+    import signs
+    try:
+        inv = signs.inventory()
+    except llm.LLMError as exc:  # no key / quota: the check is skipped, not failed
+        print(f"    sign inventory skipped: {exc}")
+        return []
+    stops = signs.stop_signs()
+    groups = _schedule_c_sign_groups(index)
+    out = []
+
+    def drawn_ev(items, what):
+        pages = defaultdict(list)
+        for x in items:
+            pages[x["page"]].append(x)
+        busiest = max(pages, key=lambda p: len(pages[p]))
+        item = {"doc": "rfDWG", "page": busiest, "section": "road furniture", "table_title": "",
+                "item_id": f"rf-p{busiest}", "ch_start": None, "ch_basis": ""}
+        return {**ev(item, f"{len(pages[busiest])} {what} on this sheet"), "bbox_hint": pages[busiest][0]["bbox"]}, len(pages)
+
+    def compare(code, title, drawn_items, stated, page, how):
+        n = len(drawn_items)
+        if not stated or not n or abs(n - stated) <= max(5, 0.15 * stated):
+            return
+        d_ev, sheets = drawn_ev(drawn_items, title)
+        item_c = {"doc": "schC", "page": page, "section": "3.2", "table_title": "", "item_id": f"schC-signs-{code}",
+                  "ch_start": None, "ch_basis": ""}
+        out.append(finding(
+            "sign_inventory_mismatch", "consistency",
+            f"{title[0].upper() + title[1:]}: {n} drawn on the road furniture sheets, Schedule C provides {stated:g}",
+            f"Schedule C clause 3.2 provides {stated:g} {title}. The road furniture drawings show {n} across {sheets} "
+            f"sheets ({how}). The count is machine-made: a sign drawn touching another object of the same colour can be "
+            "missed and a sign on an overlapping sheet edge counted twice, so treat this as a prompt to reconcile the "
+            "quantities, not as proof.", [ev(item_c, f"{stated:g} {title}"), d_ev],
+            "Schedule C quantities must cover the signs shown on the drawings",
+            "Reconcile the sign quantities in Schedule C with the signage drawings.",
+            confidence="medium" if code == "stop" else "low"))
+
+    stop_qty = next((q for name, q in groups.get("I", {}).get("rows", {}).items() if name.lower().startswith("stop")), None)
+    compare("stop", "stop signs", stops, stop_qty, groups.get("I", {}).get("page"), "the word STOP inside a red octagon")
+    for code, title, labels in SIGN_GROUPS:
+        g = groups.get(code)
+        if not g:
+            continue
+        drawn = [x for x in inv if x["label"] in labels and x["label"] != "stop"]
+        if "stop" in labels:
+            drawn += stops
+        compare(code, title, drawn, g["qty"], g["page"], "symbols found in the vector drawing and classified by a "
+                "vision model; review the crops")
+    return out
 
 
 def slide_ev(n: int, value: str) -> dict:
@@ -1267,6 +1384,136 @@ def check_boq_quantities(items, index, **_):
     return out
 
 
+LAYER_WORDS = [("BC", "bituminous concrete"), ("DBM", "dense graded bituminous"), ("WMM", "wet mix macadam"),
+               ("GSB", "granular sub-base"), ("DLC", "dry lean"), ("PQC", "cement concrete pavement"),
+               ("PRIME", "primer coat"), ("TACK", "tack coat")]
+
+
+def check_boq_layer_thickness(**_):
+    """Stage D: pavement volumes in the BOQ vs the design thicknesses (pavement design report, Tables 9-1 / 9-2).
+
+    There are no cross-section quantity sheets, so each abstract is checked against itself: a layer's volume divided by
+    the area of the coat sprayed on it gives the thickness the estimate assumes.
+      BC  = BC volume  / area of the tack coat laid just before BC
+      DBM = DBM volume / that same area (DBM and BC have the same footprint)
+      WMM = WMM volume / prime coat area (prime is sprayed on WMM)
+      PQC / DLC volume ratio = design PQC / DLC thickness (rigid; DLC is a little wider, so 20 % is allowed)
+    GSB is not checked: it runs wider than the layers above it.
+    """
+    import excel
+    import reports
+    design = reports.pavement_design()
+    flex = {("WMM" if "WMM" in k else k): v for k, v in (design.get("flexible") or {}).get("layers", {}).items()}
+    rigid = (design.get("rigid") or {}).get("layers", {})
+    if not flex:
+        return []
+    out = []
+    for s in excel.abstract_sheets():
+        seq = []
+        for l in s["lines"]:
+            k = next((k for k, w in LAYER_WORDS if w in l["description"].lower()), None)
+            if k and isinstance(l["qty"], (int, float)) and l["qty"] > 0:
+                seq.append((k, float(l["qty"]), l["row"]))
+        get = lambda k: next((x for x in seq if x[0] == k), None)
+        bc = get("BC")
+        bc_area = next((x for x in reversed(seq[:seq.index(bc)]) if x[0] == "TACK"), None) if bc else None
+        tests = []
+        if bc and bc_area:
+            tests.append(("BC", bc, bc_area, "tack coat under BC"))
+            if get("DBM"):
+                tests.append(("DBM", get("DBM"), bc_area, "BC tack coat (same footprint)"))
+        if get("WMM") and get("PRIME"):
+            tests.append(("WMM", get("WMM"), get("PRIME"), "prime coat on WMM"))
+        for layer, vol, area, basis in tests:
+            want = flex.get(layer)
+            got = vol[1] / area[1] * 1000
+            if want and abs(got - want) > 0.10 * want:
+                out.append(finding(
+                    "boq_layer_thickness", "consistency",
+                    f"Cost estimate '{s['sheet']}': {layer} volume implies {got:.0f} mm, design is {want:g} mm",
+                    f"{layer} {vol[1]:,.1f} cum (row {vol[2]}) over {area[1]:,.0f} sqm of {basis} (row {area[2]}) = "
+                    f"{got:.0f} mm average thickness. The pavement design report (Table 9-1) gives {layer} {want:g} mm. "
+                    "Either the quantity or the area is wrong, or this part of the work has a different design that "
+                    "the report does not state.",
+                    [_xl_ev(s["sheet"], vol[2], f"{vol[1]:,.1f} cum"), _xl_ev(s["sheet"], area[2], f"{area[1]:,.0f} sqm"),
+                     {"doc": "pavRPT", "page": design["flexible"]["page"], "section": "Table 9-1", "table_title": "",
+                      "item_id": "pavRPT-9-1", "chainage": "", "value": f"{layer} {want:g} mm",
+                      "search": "Table 9-1"}],
+                    "BOQ quantities must follow the design pavement crust",
+                    f"Recompute the {layer} quantity from the design thickness, or state the design used here.",
+                    confidence="medium"))
+        if get("PQC") and get("DLC") and rigid.get("PQC") and rigid.get("DLC"):
+            ratio, want = get("PQC")[1] / get("DLC")[1], rigid["PQC"] / rigid["DLC"]
+            if abs(ratio - want) > 0.20 * want:
+                out.append(finding(
+                    "boq_layer_thickness", "consistency",
+                    f"Cost estimate '{s['sheet']}': PQC / DLC volumes are {ratio:.2f} : 1, design thicknesses {want:.2f} : 1",
+                    f"PQC {get('PQC')[1]:,.1f} cum (row {get('PQC')[2]}) and DLC {get('DLC')[1]:,.1f} cum (row {get('DLC')[2]}). "
+                    f"With the design PQC {rigid['PQC']:g} mm on DLC {rigid['DLC']:g} mm (Table 9-2) the volumes should be "
+                    f"about {want:.1f} : 1 (a little less, as DLC is wider). A ratio of {ratio:.2f} means one of the two "
+                    "quantities does not follow the design.",
+                    [_xl_ev(s["sheet"], get("PQC")[2], f"PQC {get('PQC')[1]:,.1f} cum"),
+                     _xl_ev(s["sheet"], get("DLC")[2], f"DLC {get('DLC')[1]:,.1f} cum")],
+                    "BOQ quantities must follow the design pavement crust",
+                    "Recompute the PQC and DLC quantities from the design thicknesses.", confidence="medium"))
+    return out
+
+
+def check_kmz_alignment(alignment, **_):
+    """Stage E: the alignment KMZ (Google Earth) vs the curve report - station spacing, every arc's position and radius,
+    and the project end. On the sample DPR all 100 arcs agree within 2 m / 1 %, so this check normally stays silent."""
+    import kmz
+    if not alignment or not kmz.stations():
+        return []
+    kmz_ev = lambda ch, value: {"doc": "kmz", "page": 1, "section": "alignment KMZ", "table_title": "",
+                                "item_id": f"kmz-{ch:.0f}", "chainage": f"design Ch. {km(ch)}", "value": value, "xlsx": True}
+    out = []
+    for e in kmz.spacing_errors():
+        a, b = e["from"], e["to"]
+        out.append(finding(
+            "kmz_station_spacing", "consistency",
+            f"Alignment KMZ: stations {a['label']} and {b['label']} are {e['distance']:.1f} m apart on the ground",
+            f"The chainage difference is {e['chainage_diff']:.1f} m but the station ticks in the KMZ are "
+            f"{e['distance']:.1f} m apart: the chainage or the geometry is wrong here.",
+            [kmz_ev(a["ch"], a["label"]), kmz_ev(b["ch"], b["label"])],
+            "Chainage must equal distance along the design centre line",
+            "Re-export the KMZ from the final alignment, or correct the chainage equation.", chainage=a["ch"]))
+    arcs = list(kmz.arcs())
+    curves = [e for e in alignment["horizontal"] if e["type"] == "Curve" and e["radius"]]
+    for c in curves:
+        a = min(arcs, key=lambda a: abs(a["ch_start"] - c["start"]) + abs(a["ch_end"] - c["end"]), default=None)
+        if a is None or abs(a["ch_start"] - c["start"]) > 50:
+            out.append(finding(
+                "kmz_curve_missing", "completeness",
+                f"Curve at {km(c['start'])} (R = {c['radius']:g} m) is not in the alignment KMZ",
+                "The curve report lists this curve but the KMZ has no arc within 50 m of it.",
+                [ev_xl("curveXL", c["sheet"], c["row"], c["start"], f"R = {c['radius']:g} m")],
+                "The KMZ and the curve report must describe the same alignment",
+                "Re-export the KMZ or the curve report from the final alignment.", chainage=c["start"]))
+            continue
+        dr = (a["radius"] - c["radius"]) / c["radius"]
+        shift = max(abs(a["ch_start"] - c["start"]), abs(a["ch_end"] - c["end"]))
+        if abs(dr) > 0.01 or shift > 2.0:
+            out.append(finding(
+                "kmz_vs_curve_report", "consistency",
+                f"Curve at {km(c['start'])}: R = {c['radius']:g} m in the curve report, {a['radius']:,.0f} m in the alignment KMZ",
+                f"Curve report {km(c['start'])} to {km(c['end'])}, R = {c['radius']:g} m; KMZ arc {km(a['ch_start'])} to "
+                f"{km(a['ch_end'])}, R = {a['radius']:,.1f} m (radius {dr:+.1%}, ends up to {shift:.1f} m apart).",
+                [ev_xl("curveXL", c["sheet"], c["row"], c["start"], f"R = {c['radius']:g} m"),
+                 kmz_ev(a["ch_start"], f"R = {a['radius']:,.0f} m")],
+                "The KMZ and the curve report must describe the same alignment",
+                "Confirm which alignment is final and re-export the other.", chainage=c["start"]))
+    end_kmz, end_cr = kmz.stations()[-1]["ch"], max(e["end"] for e in alignment["horizontal"])
+    if abs(end_kmz - end_cr) > 5:
+        out.append(finding(
+            "kmz_vs_curve_report", "consistency",
+            f"Project end: {km(end_cr)} in the curve report, {km(end_kmz)} in the alignment KMZ",
+            "The last station of the KMZ and the last element of the curve report should be the same chainage.",
+            [kmz_ev(end_kmz, km(end_kmz))], "The KMZ and the curve report must describe the same alignment",
+            "Re-export from the final alignment.", chainage=end_cr))
+    return out
+
+
 def check_gradients(alignment, **_):
     out, rule = [], IRC["gradient"]
     points = [p for p in alignment["vertical"] if isinstance(p["grade_out"], (int, float))]
@@ -1381,8 +1628,8 @@ def check_curve_data_stated(alignment, **_):
 CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_junction_types, check_unlinked,
           check_empty_appendix, check_tcs_coverage, check_range_lengths, check_side_sums, check_total_rows,
           check_clearances, check_design_speed, check_horizontal_radius, check_gradients, check_vertical_k,
-          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers, check_furniture_structures, check_sign_counts,
-          check_project_identity, check_slide_structures, check_cost_abstract, check_boq, check_boq_quantities]
+          check_spreadsheet_errors, check_superelevation, check_curve_data_stated, check_governing_manual, check_drawing_curves, check_profile_culverts, check_pavement_layers, check_furniture_structures, check_sign_counts, check_sign_inventory,
+          check_project_identity, check_slide_structures, check_cost_abstract, check_boq, check_boq_quantities, check_boq_layer_thickness, check_kmz_alignment]
 # check_profile_grades is not run: the drawings show separate LHS and RHS profiles (two
 # 'VERTICAL ALIGNMENT' bands) while the curve report has one profile, so the comparison
 # needs the band that the curve report describes before it can be trusted.
@@ -1390,11 +1637,18 @@ CHECKS = [check_summary_counts, check_serial_numbering, check_openings, check_ju
 
 def run_checks(items, nodes, mentions, totals, index, verbose: bool = False, alignment: dict | None = None) -> list[dict]:
     """Run every check and return the findings, sorted and numbered."""
-    alignment = alignment if alignment is not None else load_alignment()
+    try:
+        alignment = alignment if alignment is not None else load_alignment()
+    except FileNotFoundError:  # no curve report in this DPR: the alignment checks skip themselves
+        alignment = {"horizontal": [], "vertical": [], "errors": {}}
     context = dict(items=items, nodes=nodes, mentions=mentions, totals=totals, index=index, alignment=alignment)
     findings = []
     for check in CHECKS:
-        found = check(**context)
+        try:
+            found = check(**context)
+        except FileNotFoundError as e:  # a document this check needs is not part of this DPR
+            print(f"  {check.__name__:28} skipped: {Path(e.filename or '?').name} not found")
+            found = []
         if verbose:
             print(f"  {check.__name__:28} {len(found)}")
         findings += found
