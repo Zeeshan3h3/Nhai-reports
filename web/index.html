@@ -10,9 +10,10 @@
 <header class="top">
   <div class="brand"><span class="logo">DPR</span><div><b>DPR Checker</b><small id="projName">loading…</small></div></div>
   <nav id="tabs">
-    <a href="#review" class="on">Review</a><a href="#ai">AI summary</a><a href="#ask">Ask</a><a href="#documents">Documents</a><a href="#compare">Compare</a><a href="#run">Run</a>
+    <a href="#review" class="on">Review</a><a href="#ai">AI summary</a><a href="#ask">Ask</a><a href="#documents">Documents</a><a href="#compare">Compare</a><a href="#run">Run</a><a href="#audit">Audit</a>
   </nav>
   <div class="actions">
+    <input id="reviewer" class="who" placeholder="Your name" title="Saved with every verdict in the audit trail">
     <div class="progress" title="Findings reviewed"><div id="progBar"></div><span id="progTxt"></span></div>
     <a class="btn" id="xlsxBtn" href="/api/export.xlsx?scope=true">Excel</a>
     <a class="btn primary" id="letterBtn" href="#letter">Letter</a>
@@ -111,6 +112,15 @@
   <p class="muted">Reads every document, links the items and runs all checks (about 2 minutes). Verdicts are kept.</p>
   <button class="btn primary" id="runBtn">Run pipeline</button>
   <ol id="runLog" class="runlog"></ol>
+</section>
+
+<section id="view-audit" class="view" hidden>
+  <h2>Audit trail</h2>
+  <p class="muted">Every verdict, run and export, with who and when. Entries can be added but never changed or deleted.</p>
+  <table class="grid" id="auditTable"></table>
+  <h2 class="gap">Review memory</h2>
+  <p class="muted">How often officers confirmed or rejected each check. Checks that are often rejected need tuning.</p>
+  <table class="grid" id="memoryTable"></table>
 </section>
 
 <div id="modal" class="modal" hidden><div class="modal-body"><button class="close" id="modalClose">×</button><img id="modalImg" alt=""></div></div>

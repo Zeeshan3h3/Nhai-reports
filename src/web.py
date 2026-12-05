@@ -23,14 +23,16 @@ import threading
 import time
 from datetime import date, datetime
 from pathlib import Path
+from urllib.parse import unquote
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import project  # noqa: E402
+import db  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "out"
@@ -51,6 +53,7 @@ _run = {"state": "idle", "step": "", "log": [], "started": None, "finished": Non
 
 # ------------------------------------------------------------------ data
 
+
 def findings() -> list[dict]:
     if not FINDINGS.exists():
         return []
@@ -63,30 +66,24 @@ def key(f: dict) -> str:
 
 
 def verdicts() -> dict[str, dict]:
-    """Verdicts keyed by the stable key; rows written before the key existed fall back to the finding id."""
-    if not VERDICTS.exists():
-        return {}
-    with open(VERDICTS, encoding="utf-8") as fh:
-        rows = list(csv.DictReader(fh))
-    by_id = {f["finding_id"]: key(f) for f in findings()}
-    out = {}
-    for r in rows:
-        k = f"{r['check']}|{r['title']}" if r.get("check") else by_id.get(r["finding_id"])
-        if k:
-            out[k] = r
-    return out
+    """Verdicts from the database, keyed by check|title, with the labels the rest of the app expects."""
+    return {k: {**r, "verdict": VERDICT_LABELS[r["verdict"]]} for k, r in db.get_verdicts().items()}
 
 
-def save_verdicts(v: dict[str, dict]) -> None:
-    current = {key(f): f for f in findings()}
+def export_csv() -> None:
+    """Keep out/findings/verdicts.csv in step with the database (evaluate.py reads the CSV)."""
+    current = {key(f): f["finding_id"] for f in findings()}
     with _lock, open(VERDICTS, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=FIELDS)
         w.writeheader()
-        for k, r in v.items():
-            f = current.get(k)
-            check, title = k.split("|", 1)
-            w.writerow({**{x: r.get(x, "") for x in FIELDS}, "check": check, "title": title,
-                        "finding_id": f["finding_id"] if f else r.get("finding_id", "")})
+        for k, r in db.get_verdicts().items():
+            w.writerow({"finding_id": current.get(k, r["finding_id"]), "verdict": VERDICT_LABELS[r["verdict"]],
+                        "remarks": r["remarks"], "updated": r["updated"], "check": r["check_name"], "title": r["title"]})
+
+
+def reviewer(request: Request) -> str:
+    """Who is reviewing: the name saved in the browser (no password yet)."""
+    return unquote(request.cookies.get("reviewer", "")).strip() or "unknown"
 
 
 AI_DIR = OUT / "ai"
@@ -128,19 +125,14 @@ class Verdict(BaseModel):
 
 
 @app.put("/api/verdicts/{finding_id}")
-def put_verdict(finding_id: str, body: Verdict):
+def put_verdict(finding_id: str, body: Verdict, request: Request):
     f = next((f for f in findings() if f["finding_id"] == finding_id), None)
     if f is None:
         raise HTTPException(404, "no such finding")
     if body.verdict not in ("", *VERDICT_LABELS):
         raise HTTPException(422, "verdict must be true, false, unsure or empty")
-    v = verdicts()
-    if body.verdict:
-        v[key(f)] = {"finding_id": finding_id, "verdict": VERDICT_LABELS[body.verdict], "remarks": body.remarks,
-                     "updated": datetime.now().isoformat(timespec="seconds")}
-    else:
-        v.pop(key(f), None)
-    save_verdicts(v)
+    db.set_verdict(key(f), finding_id, body.verdict, body.remarks, reviewer(request))
+    export_csv()
     return {"ok": True}
 
 
@@ -175,8 +167,9 @@ def source_page(code: str, page: int):
 
 
 @app.get("/api/export.xlsx")
-def export_xlsx(scope: str = "true"):
+def export_xlsx(request: Request, scope: str = "true"):
     """Findings as an Excel observation list: scope=true (confirmed only) or all."""
+    db.log(reviewer(request), "excel_exported", details={"scope": scope})
     import openpyxl
     from openpyxl.styles import Alignment, Font, PatternFill
     rows = [f for f in get_findings()["findings"] if scope == "all" or f["verdict"] == "true"]
@@ -235,8 +228,9 @@ def letter_preview(scope: str = "true"):
 
 
 @app.get("/api/letter.docx")
-def letter(scope: str = "true"):
+def letter(request: Request, scope: str = "true"):
     """Observation letter to the consultant (Word), grouped by severity."""
+    db.log(reviewer(request), "letter_downloaded", details={"scope": scope})
     from docx import Document
     from docx.shared import Pt
     c = letter_content(scope)
@@ -262,11 +256,12 @@ def letter(scope: str = "true"):
 
 
 @app.post("/api/baseline")
-def set_baseline():
+def set_baseline(request: Request):
     """Remember the current findings as the previous revision."""
     if not FINDINGS.exists():
         raise HTTPException(404, "no findings yet")
     shutil.copyfile(FINDINGS, BASELINE)
+    db.log(reviewer(request), "baseline_saved", details={"findings": len(findings())})
     return {"ok": True, "saved": datetime.now().isoformat(timespec="minutes")}
 
 
@@ -295,15 +290,28 @@ def _pipeline():
         _run["log"].append({"step": name, "seconds": round(time.perf_counter() - t, 1), "ok": r.returncode == 0,
                             "output": tail if r.returncode == 0 else r.stderr.strip()[-600:]})
         if r.returncode:
+            db.log("system", "pipeline_finished", target=name, new="failed")
             _run.update(state="failed", finished=time.time())
             return
+    db.log("system", "pipeline_finished", new="done")
     _run.update(state="done", step="", finished=time.time())
 
 
+@app.get("/api/audit")
+def audit(limit: int = 300):
+    return db.history(limit)
+
+
+@app.get("/api/memory")
+def review_memory():
+    return db.memory()
+
+
 @app.post("/api/run")
-def run_pipeline():
+def run_pipeline(request: Request):
     if _run["state"] == "running":
         raise HTTPException(409, "already running")
+    db.log(reviewer(request), "pipeline_started")
     threading.Thread(target=_pipeline, daemon=True).start()
     return {"ok": True}
 
@@ -338,13 +346,14 @@ def ai_status():
 
 
 @app.post("/api/ai/run")
-def ai_run(summary_only: bool = False):
+def ai_run(request: Request, summary_only: bool = False):
     import llm
     ok, why = llm.available()
     if not ok:
         raise HTTPException(400, why)
     if _ai_run["state"] == "running":
         raise HTTPException(409, "already running")
+    db.log(reviewer(request), "ai_review_started", details={"summary_only": summary_only})
     threading.Thread(target=_ai_pipeline, args=(summary_only,), daemon=True).start()
     return {"ok": True}
 
@@ -360,7 +369,7 @@ class Statement(BaseModel):
 
 
 @app.post("/api/compliance")
-def compliance_check(body: Statement):
+def compliance_check(body: Statement, request: Request):
     """Map the consultant's replies to findings, verify claimed fixes by the re-run, weigh disagreements (AI)."""
     import compliance
     import llm
@@ -369,7 +378,9 @@ def compliance_check(body: Statement):
         raise HTTPException(400, why)
     if not body.text.strip():
         raise HTTPException(422, "empty statement")
-    return compliance.check_statement(body.text)
+    res = compliance.check_statement(body.text)
+    db.log(reviewer(request), "compliance_checked", details=res["counts"])
+    return res
 
 
 @app.get("/api/compliance")

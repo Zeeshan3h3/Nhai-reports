@@ -160,3 +160,4 @@ h2.gap { margin-top: 28px; }
 #stmtOut .grid th:nth-child(1) { width: 22%; } #stmtOut .grid th:nth-child(2) { width: 30%; }
 #stmtOut .grid th:nth-child(3) { width: 14%; }
 #stmtOut .grid td { overflow-wrap: anywhere; }
+.who { width: 130px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; }

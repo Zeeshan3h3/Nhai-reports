@@ -218,6 +218,7 @@ function route() {
   if (v === "ai") loadAI();
   if (v === "letter") loadLetter();
   if (v === "ask") $("#chatQ").focus();
+  if (v === "audit") loadAudit();
 }
 window.addEventListener("hashchange", route);
 
@@ -362,3 +363,24 @@ $("#stmtBtn").addEventListener("click", async () => {
   $("#stmtBtn").disabled = false; $("#stmtBtn").textContent = "Check replies";
 });
 $("#stmtOut").addEventListener("click", (e) => { const a = e.target.closest("a.fid"); if (a) { selId = a.dataset.id; setTimeout(() => select(a.dataset.id), 0); } });
+
+// ---------------------------------------------------------------- reviewer name and audit trail
+
+const who = $("#reviewer");
+who.value = decodeURIComponent((document.cookie.match(/(?:^|; )reviewer=([^;]*)/) || [, ""])[1]);
+who.addEventListener("change", () => {
+  document.cookie = `reviewer=${encodeURIComponent(who.value.trim())}; path=/; max-age=31536000; SameSite=Lax`;
+  toast(`Reviewing as ${who.value.trim() || "unknown"}`);
+});
+
+async function loadAudit() {
+  const rows = await api("/api/audit");
+  for (const r of rows) for (const k of ["old_value", "new_value"]) r[k] = r[k].replace(/ \| ?$/, "");  // older rows: "true | "
+  $("#auditTable").innerHTML = `<tr><th>When</th><th>Who</th><th>Action</th><th>Finding</th><th>Before</th><th>After</th></tr>` +
+    rows.map((r) => `<tr><td class="mono">${esc(r.at.replace("T", " "))}</td><td>${esc(r.reviewer)}</td><td>${esc(r.action)}</td>
+      <td class="mono">${esc(r.target)}</td><td>${esc(r.old_value)}</td><td>${esc(r.new_value)}</td></tr>`).join("");
+  const m = await api("/api/memory");
+  $("#memoryTable").innerHTML = `<tr><th>Check</th><th>Reviewed</th><th>Confirmed</th><th>Rejected</th><th>Rejected %</th></tr>` +
+    m.map((r) => `<tr><td class="mono">${esc(r.check_name)}</td><td>${r.reviewed}</td><td>${r.confirmed}</td>
+      <td>${r.rejected}</td><td>${r.rejected_pct}%</td></tr>`).join("");
+}
