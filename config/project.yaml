@@ -1,0 +1,35 @@
+# One DPR = one project file. To review another DPR, copy this file, point the paths at its documents
+# (relative to the repository root) and run with:  set DPR_PROJECT=config/<your file>.yaml
+# A document that is missing is skipped: the checks that need it produce no findings and the web UI shows it as missing.
+name: NH-753B Netrang - Sagbara (4-laning)
+documents:
+  # code: [path, what it is]
+  schA:    [data/schedules/Schedule A (NH-753B).pdf, Schedule A - site and existing features]
+  schB:    [data/schedules/Schedule B (NH-753B).pdf, Schedule B - development of the project highway]
+  schC:    [data/schedules/Schedule C (NH-753B).pdf, Schedule C - project facilities]
+  schD:    [data/schedules/Schedule D (NH-753B).pdf, Schedule D - specifications and standards]
+  tcsS:    [data/tcs/TCS Schedule NH-753B (02-09-2026).pdf, TCS schedule]
+  tcsDWG:  [data/tcs/NH 753B TCS -02-09-2026.pdf, Typical cross-section drawings]
+  ppDWG:   [data/drawings/NH 753B - Plan & Profile.pdf, Plan and profile drawings]
+  rfDWG:   [data/drawings/Netrang Road Furniture Drawing.pdf, Road furniture drawings]
+  curveXL: [data/drawings/Curve Reports NH-753B.xlsx, Curve report (horizontal and vertical alignment)]
+  kmz:     [data/drawings/NH-753B Alignment R11.kmz, Alignment KMZ (Google Earth)]
+  costXL:  [data/patsc/Cost Estimate - Road works (R4) (15.09.2026).xlsx, Cost estimate and BOQ]
+  patsc:   [data/patsc/PATSC PPT (NH-753B) Netrang-Sagbara (R02).pptx, PATSC presentation]
+  pavRPT:  [data/reports/NH 753B - Pavement Design Report.pdf, Pavement design report]
+  trafRPT: [data/reports/NH 753B Traffic Survey Report.pdf, Traffic survey report]
+  mainRPT: [data/reports/NH 753B Draft DPR (Main Report)-R1.pdf, Main DPR report]
+
+# AI reasoning layer (src/llm.py). The Gemini key comes from the GEMINI_API_KEY environment variable.
+# For confidential DPRs use provider: ollama (a local model; nothing leaves the machine).
+ai:
+  provider: gemini
+  # free-tier requests a day: 3.5/3.1 Flash Lite 500 each, Gemma 4 14,400 each, Hydrogen and 3.x Flash 20 each
+  model: gemini-3.5-flash-lite
+  fallback: [gemma-4-31b-it, gemini-3.1-flash-lite, gemma-4-26b-a4b-it]   # used in turn when a daily quota runs out
+  fast_model: gemini-3.5-flash-lite
+  vision_model: gemini-3.1-flash-lite   # classifies sign symbols cropped from the drawings (src/signs.py)
+  # local mode (provider: ollama): the same open Gemma family on NHAI's own machine, no data leaves it.
+  # A server with a GPU runs Gemma 4 31B; a laptop can run a small Gemma for a demo.
+  ollama_url: http://localhost:11434
+  ollama_model: gemma4

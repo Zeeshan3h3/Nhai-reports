@@ -143,6 +143,12 @@ def drawing_radius_differs(items, nodes, al):
     return f"curve report radius at {c['start']:.0f} changed by +50 m (drawing box unchanged)"
 
 
+def kmz_radius_differs(items, nodes, al):
+    c = [e for e in al["horizontal"] if e["type"] == "Curve"][5]
+    c["radius"] *= 1.10
+    return f"curve report radius at {c['start']:.0f} +10% (alignment KMZ unchanged)"
+
+
 def culvert_size_differs(items, nodes):
     i = next(x for x in items if x["kind"] == "box_culvert" and x["doc"] == "schB" and x["attrs"].get("span"))
     i["attrs"]["span"] += 1.0
@@ -180,8 +186,10 @@ CASES = [
     ("Drawing: culvert size differs from Schedule B", "drawing_culvert_mismatch", culvert_size_differs),
     ("Pavement layer differs from design", "pavement_layers_differ", pavement_layer_differs),
     ("Drawing structure table differs from Schedule B", "furniture_structure_mismatch", bridge_span_differs),
+    ("Alignment KMZ radius differs from curve report", "kmz_vs_curve_report", kmz_radius_differs),
 ]
-ALIGNMENT_CASES = {tight_radius, steep_grade, unlisted_low_speed, short_vertical_curve, drawing_radius_differs}
+ALIGNMENT_CASES = {tight_radius, steep_grade, unlisted_low_speed, short_vertical_curve, drawing_radius_differs,
+                   kmz_radius_differs}
 
 
 def findings_for(items, totals, index, alignment):

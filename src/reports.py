@@ -11,15 +11,14 @@ from pathlib import Path
 
 import pdfplumber
 
+from diskcache import cached
+from project import paths
 ROOT = Path(__file__).resolve().parents[1]
-REPORTS = {
-    "pavRPT": ROOT / "data/reports/NH 753B - Pavement Design Report.pdf",
-    "trafRPT": ROOT / "data/reports/NH 753B Traffic Survey Report.pdf",
-    "mainRPT": ROOT / "data/reports/NH 753B Draft DPR (Main Report)-R1.pdf",
-}
+REPORTS = paths("pavRPT", "trafRPT", "mainRPT")
 REPORT_NAMES = {"pavRPT": "Pavement design report", "trafRPT": "Traffic survey report", "mainRPT": "DPR main report"}
 
 
+@cached("pavement_design", lambda: [REPORTS["pavRPT"]])
 def pavement_design() -> dict:
     """Proposed crust for the main carriageway (Tables 9-1 and 9-2), design traffic and design CBR."""
     out: dict = {}

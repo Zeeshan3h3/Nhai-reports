@@ -13,14 +13,13 @@ from pathlib import Path
 
 import openpyxl
 
+from diskcache import cached
+from project import paths
 ROOT = Path(__file__).resolve().parents[1]
-XLSX = {
-    "curveXL": ROOT / "data/drawings/Curve Reports NH-753B.xlsx",
-    "costXL": ROOT / "data/patsc/Cost Estimate - Road works (R4) (15.09.2026).xlsx",
-}
+XLSX = paths("curveXL", "costXL")
 # non-PDF sources that findings point to by sheet/slide instead of a page image
-POINTER_SOURCES = {**XLSX, "patsc": ROOT / "data/patsc/PATSC PPT (NH-753B) Netrang-Sagbara (R02).pptx"}
-XLSX_NAMES = {"curveXL": "Curve report (Excel)", "costXL": "Cost estimate (Excel)", "patsc": "PATSC slides"}
+POINTER_SOURCES = {**XLSX, **paths("patsc", "kmz")}
+XLSX_NAMES = {"curveXL": "Curve report (Excel)", "costXL": "Cost estimate (Excel)", "patsc": "PATSC slides", "kmz": "Alignment KMZ"}
 
 warnings.filterwarnings("ignore", message="Data Validation extension")
 
@@ -49,6 +48,7 @@ def _sheet(wb, name):
     return next(ws for ws in wb.worksheets if ws.title.strip() == name)
 
 
+@cached("horizontal_elements", lambda: [XLSX["curveXL"]])
 def horizontal_elements() -> list[dict]:
     """Lines and curves from the 'HCR' sheet, in chainage order."""
     wb = openpyxl.load_workbook(XLSX["curveXL"], read_only=True, data_only=True)
@@ -68,6 +68,7 @@ def horizontal_elements() -> list[dict]:
     return out
 
 
+@cached("vertical_points", lambda: [XLSX["curveXL"]])
 def vertical_points() -> list[dict]:
     """Vertical intersection points from 'VCR DATA': grades, curve type, K and the stated minimum K."""
     wb = openpyxl.load_workbook(XLSX["curveXL"], read_only=True, data_only=True)

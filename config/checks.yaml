@@ -44,6 +44,7 @@ severity:
   furniture_existing_not_in_schedule_a: Minor
   schedule_structure_not_on_furniture: Minor
   sign_count_mismatch: Major
+  sign_inventory_mismatch: Minor
   wrong_project_text: Major
   slide_structure_mismatch: Major
   slide_structure_not_in_schedule: Minor
@@ -54,6 +55,10 @@ severity:
   boq_vs_recap: Major
   boq_numbering: Minor
   boq_quantity_vs_schedule: Major
+  boq_layer_thickness: Major
+  kmz_station_spacing: Major
+  kmz_curve_missing: Major
+  kmz_vs_curve_report: Major
 
 # Two stretches closer than this (m) are treated as one; uncovered bits shorter than this are ignored.
 speed_stretch_tolerance_m: 50

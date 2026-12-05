@@ -16,16 +16,11 @@ from pathlib import Path
 
 import pdfplumber
 
+from project import paths
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "out" / "raw"
 
-DOCS = {
-    "schA": ROOT / "data/schedules/Schedule A (NH-753B).pdf",
-    "schB": ROOT / "data/schedules/Schedule B (NH-753B).pdf",
-    "schC": ROOT / "data/schedules/Schedule C (NH-753B).pdf",
-    "schD": ROOT / "data/schedules/Schedule D (NH-753B).pdf",
-    "tcsS": ROOT / "data/tcs/TCS Schedule NH-753B (02-09-2026).pdf",
-}
+DOCS = paths("schA", "schB", "schC", "schD", "tcsS")
 
 CHAINAGE = re.compile(r"\b\d{1,3}\+\d{2,3}\b")
 # "2. Land" (Schedule A style) or "7.2.4 Construction..." (Schedule B style).
@@ -269,6 +264,9 @@ def main() -> None:
     wanted = sys.argv[1:] or list(DOCS)
     all_tables: list[Table] = []
     for doc in wanted:
+        if not DOCS[doc].exists():
+            print(f"{doc}: {DOCS[doc].name} not found, skipped")
+            continue
         tables = read_doc(doc, DOCS[doc])
         print(f"{doc}: {len(tables)} tables, {sum(len(t.rows) for t in tables)} rows")
         all_tables += tables

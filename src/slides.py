@@ -12,8 +12,9 @@ from pathlib import Path
 
 from pptx import Presentation
 
+from project import path
 ROOT = Path(__file__).resolve().parents[1]
-PATSC = ROOT / "data/patsc/PATSC PPT (NH-753B) Netrang-Sagbara (R02).pptx"
+PATSC = path("patsc")
 SLIDE_KINDS = {"Major Bridges": "major_bridge", "Viaducts": "major_bridge", "Minor Bridges": "minor_bridge",
                "Canal Syphon": "canal_syphon", "Box Culvert": "box_culvert", "Pipe Culvert": "pipe_culvert"}
 GSS_TYPES = {"PUP": "pup", "LVUP": "lvup", "VUP": "vup", "SVUP": "svup", "FLYOVER": "flyover", "FOB": "fob"}

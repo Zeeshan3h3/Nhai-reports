@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DPR Checker</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">DPR</span><div><b>DPR Checker</b><small id="projName">loading…</small></div></div>
+  <nav id="tabs">
+    <a href="#review" class="on">Review</a><a href="#ai">AI summary</a><a href="#ask">Ask</a><a href="#documents">Documents</a><a href="#compare">Compare</a><a href="#run">Run</a>
+  </nav>
+  <div class="actions">
+    <div class="progress" title="Findings reviewed"><div id="progBar"></div><span id="progTxt"></span></div>
+    <a class="btn" id="xlsxBtn" href="/api/export.xlsx?scope=true">Excel</a>
+    <a class="btn primary" id="letterBtn" href="#letter">Letter</a>
+  </div>
+</header>
+
+<section id="view-review" class="view">
+  <div class="sevbar" id="sevbar"></div>
+  <div class="strip"><svg id="strip" preserveAspectRatio="none"></svg><div id="stripTip" class="tip"></div></div>
+  <div class="split">
+    <aside class="list">
+      <div class="filters">
+        <input id="q" type="search" placeholder="Search findings  ( / )">
+        <div class="row">
+          <select id="fFamily"><option value="">All families</option></select>
+          <select id="fDoc"><option value="">All documents</option></select>
+          <select id="fVerdict">
+            <option value="">Any verdict</option><option value="none">Not reviewed</option>
+            <option value="true">True</option><option value="false">False</option><option value="unsure">Unsure</option>
+          </select>
+          <select id="fAI">
+            <option value="">Any AI opinion</option><option value="likely_true">AI: likely true</option>
+            <option value="likely_false">AI: likely false</option><option value="needs_engineer">AI: needs engineer</option>
+            <option value="none">No AI opinion</option>
+          </select>
+        </div>
+      </div>
+      <div id="count" class="count"></div>
+      <ol id="items"></ol>
+    </aside>
+    <article id="detail" class="detail"><p class="empty">Select a finding.</p></article>
+  </div>
+</section>
+
+<section id="view-ai" class="view" hidden>
+  <h2>AI reasoning layer</h2>
+  <p class="muted">The rules find the findings; a language model reads each finding with the source text around its
+    evidence and gives a second opinion, letter wording and an executive summary. It never adds findings, and wording
+    with numbers that are not in the evidence is rejected. Your verdict always decides.</p>
+  <div id="aiStatus"></div>
+  <button class="btn primary" id="aiRunBtn">Run AI review (all findings)</button>
+  <button class="btn" id="aiSumBtn">Rewrite summary only</button>
+  <div id="aiSummary" class="aisum"></div>
+</section>
+
+<section id="view-ask" class="view" hidden>
+  <h2>Ask the DPR</h2>
+  <p class="muted">Ask about chainages, structures, curves or findings. The assistant looks things up in the review data
+    (findings, schedules, curve report) and cites finding ids and pages; it does not guess.</p>
+  <div class="chat" id="chatLog"></div>
+  <div class="suggest" id="chatSuggest">
+    <button class="btn" data-q="What are the critical findings and are they confirmed?">Critical findings</button>
+    <button class="btn" data-q="What is at chainage 138+690? Curve, structures and findings.">What is at 138+690?</button>
+    <button class="btn" data-q="List the minor bridges in Schedule B and any findings about them.">Minor bridges</button>
+    <button class="btn" data-q="Which findings does the AI think are false, and why?">AI doubts</button>
+  </div>
+  <form id="chatForm" class="chatform"><input id="chatQ" placeholder="e.g. Why is F037 major?  ·  What is the design speed at 140+000?" autocomplete="off">
+    <button class="btn primary">Ask</button></form>
+</section>
+
+<section id="view-letter" class="view" hidden>
+  <div class="letterbar">
+    <h2>Observation letter – preview</h2>
+    <label><input type="checkbox" id="letterAll"> include findings not yet confirmed</label>
+    <a class="btn primary" id="letterDocx" href="/api/letter.docx?scope=true">Download Word</a>
+  </div>
+  <p class="muted">Confirmed findings (your True verdicts) only, unless the box is ticked. Wording marked
+    <span class="ai-tag likely_false">AI</span> was written by the AI layer from the evidence and passed the number guard.</p>
+  <article id="letterOut" class="letter"></article>
+</section>
+
+<section id="view-documents" class="view" hidden>
+  <h2>Documents in this DPR</h2>
+  <p class="muted">Paths come from <code>config/project.yaml</code>. To review another DPR, write another project file.</p>
+  <table class="grid" id="docTable"></table>
+</section>
+
+<section id="view-compare" class="view" hidden>
+  <h2>Compare with the previous revision</h2>
+  <p class="muted">Save the current findings as the baseline before the consultant resubmits; after re-running on the
+    revised DPR, this page lists what was resolved and what is new.</p>
+  <button class="btn" id="baselineBtn">Save current findings as baseline</button>
+  <div id="compareOut"></div>
+  <h2 class="gap">Check the consultant's compliance statement</h2>
+  <p class="muted">Paste the consultant's replies. The AI maps each reply to an observation; a claimed fix is verified by
+    the re-run (the rules, not the AI): if the check still raises the finding, the fix is not verified. Where the
+    consultant disagrees, the AI weighs the justification against the rule and evidence.</p>
+  <textarea id="stmt" rows="8" placeholder="Obs. F001 – Complied, radius increased to 260 m ..."></textarea>
+  <div class="row-btns"><button class="btn primary" id="stmtBtn">Check replies</button>
+    <button class="btn" id="stmtSample">Load sample statement</button></div>
+  <div id="stmtOut"></div>
+</section>
+
+<section id="view-run" class="view" hidden>
+  <h2>Run the review</h2>
+  <p class="muted">Reads every document, links the items and runs all checks (about 2 minutes). Verdicts are kept.</p>
+  <button class="btn primary" id="runBtn">Run pipeline</button>
+  <ol id="runLog" class="runlog"></ol>
+</section>
+
+<div id="modal" class="modal" hidden><div class="modal-body"><button class="close" id="modalClose">×</button><img id="modalImg" alt=""></div></div>
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
