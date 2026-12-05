@@ -1,0 +1,31 @@
+# How each check works, given to the AI with the findings of that check (src/ai_review.py).
+# Facts about this DPR's documents and the checker's method that the model cannot see in the evidence.
+# Keep each note short and factual; add one when the AI misjudges a whole family of findings.
+
+schedule_structure_not_on_furniture: >
+  In this DPR the road furniture drawings carry a STRUCTURE DETAIL table (existing / proposed chainage, type, action,
+  span) beside every culvert, bridge and underpass; the checker read 166 such tables. So a structure in Schedule B
+  with no table within 25 m is a real gap, unless the table is drawn rotated along the alignment: the checker cannot
+  read rotated tables yet (about 20 sheets), so if the structure could be on such a sheet answer needs_engineer.
+  Do not argue that road furniture drawings are the wrong place for structure tables.
+
+opening_reduced: >
+  Schedule A lists existing structures by existing (old road) chainage; Schedule B lists proposed structures by design
+  chainage. The checker converts existing chainage to design chainage with the alignment map, so an existing
+  Ch. 142+950 and a design Ch. 140+660 can be the same place (the new alignment is about 2.3 km shorter here).
+  Judge whether the proposed opening (span x number, or diameter) is smaller than the existing one, not whether the
+  two chainage numbers differ.
+
+rebuild_without_existing: >
+  Schedule B lists reconstructions by design chainage; Schedule A lists existing structures by existing chainage.
+  The checker converts between them with the alignment map, so the numbers differ by design. The question is whether
+  Schedule A has any existing structure at the converted location.
+
+existing_structure_not_covered: >
+  Existing chainage (Schedule A) and design chainage (Schedule B) differ by design; the finding already states the
+  converted design chainage (shown with ≈). Judge whether Schedule B has a structure near the converted chainage;
+  a structure about 30 m or more away is a different structure.
+
+existing_junction_not_covered: >
+  Existing chainage (Schedule A) and design chainage (Schedule B) differ by design; the finding states the converted
+  design chainage (≈). Judge whether Schedule B has a junction near that converted chainage.

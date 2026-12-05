@@ -47,11 +47,18 @@ data/ PDFs, Excel
    ▼  Phase 3  src/linker.py     chainage map + cross-doc links  → out/graph/nodes.csv, mentions.csv
    ▼  Phase 4  src/checks.py     checks → findings               → out/findings/findings.json
    ▼  Phase 5  src/report.py     evidence crops + Excel workbook → out/crops/*.png, DPR_review_findings.xlsx
-   ▼  Phase 6  src/app.py        Streamlit review screen         → out/findings/verdicts.csv
+   ▼  Phase 5b src/ai_review.py  AI second opinion, letter, summary → out/ai/opinions.json, summary.json
+   ▼  Phase 6  src/web.py        web review app (FastAPI)        → out/findings/verdicts.csv
+                (src/app.py is the earlier Streamlit screen; same verdict file)
    ▼  Phase 7  src/evaluate.py   accuracy, recall, run time      → out/eval/evaluation.json, docs/evaluation.md
 ```
 
-Everything runs locally on a laptop. No GPU, no cloud LLM: no project data leaves the machine.
+**Rules find, the AI reasons, the officer decides.** Phases 1–5 are deterministic: every finding comes from a rule
+and carries page-level evidence. Phase 5b gives a language model each finding with the source text around its
+evidence; it returns a second opinion (likely true / likely false / needs engineer), formal letter wording and an
+executive summary grouped by root cause. It never creates findings, and wording that contains a number not present
+in the evidence is rejected. The model is set in `config/project.yaml` (`ai:`): Gemini online for the demo, or a
+local model through Ollama so that no project data leaves NHAI's machines.
 
 ### Run it
 
@@ -66,7 +73,9 @@ python src/items.py         # Phase 2
 python src/linker.py        # Phase 3
 python src/checks.py        # Phase 4
 python src/report.py        # Phase 5
-streamlit run src/app.py    # Phase 6: review screen at http://localhost:8501
+setx GEMINI_API_KEY "<your key>"   # once, in your own terminal (never commit the key)
+python src/ai_review.py     # Phase 5b: AI second opinion + summary (--limit 5 for a trial)
+uvicorn src.web:app --port 8000   # Phase 6: web review app at http://localhost:8000
 python tests/inject_errors.py   # Phase 7: planted-error recall test
 python tests/time_pipeline.py   # Phase 7: run time per phase
 python src/evaluate.py          # Phase 7: all accuracy numbers -> out/eval/evaluation.json
@@ -76,15 +85,41 @@ Open `out/findings/DPR_review_findings.xlsx`: a Summary sheet, the Findings shee
 verdict dropdown and evidence image links) and a "How to verify" sheet. Precision is computed
 automatically from the verdicts.
 
+### Deploy the web app
+
+```powershell
+docker build -t dpr-checker .
+docker run -p 8000:8000 -e GEMINI_API_KEY=$env:GEMINI_API_KEY dpr-checker      # http://localhost:8000
+```
+
+The image contains `data/` and `out/` from the build folder, so run the pipeline once before building
+(or press **Run** in the app). Any host that runs a container (Azure App Service, AWS App Runner, Render,
+an NHAI on-premise server) can serve it. The rule checks call no external service; the AI layer needs the key
+passed with `-e GEMINI_API_KEY` (or `provider: ollama` with a local model, then nothing leaves the server).
+
+### Review another DPR
+
+All input paths are in `config/project.yaml`. Copy it, point the paths at the other DPR's files and run:
+
+```powershell
+$env:DPR_PROJECT = "config/my_dpr.yaml"; python src/reader.py; python src/items.py; python src/linker.py; python src/checks.py; python src/report.py
+```
+
+A document that is missing is skipped: the checks that need it are skipped and the Documents page of the
+web app shows it as missing.
+
 ### Folder layout
 
 ```
-config/    sections.yaml  which schedule section holds which kind of item
+config/    project.yaml   the DPR being reviewed: path of every document
+           sections.yaml  which schedule section holds which kind of item
            synonyms.yaml  column-name roles (chainage, span, skew, ...) and value aliases
            linking.yaml   which kinds can be the same item, distance tolerances
            checks.yaml    severity per check, summary-to-list mapping, tolerances
            irc_rules.yaml IRC:SP:84 limits with clause and edition
-src/       reader.py  audit.py  items.py  linker.py  excel.py  drawings.py  checks.py  report.py  app.py  evaluate.py  peek.py
+src/       reader.py  audit.py  items.py  linker.py  excel.py  drawings.py  kmz.py  reports.py  slides.py
+           checks.py  report.py  web.py  app.py  evaluate.py  project.py  peek.py
+web/       index.html  app.js  style.css   (web app frontend, no build step)
 tests/     inject_errors.py (planted-error recall)  time_pipeline.py (run time)
 docs/      evaluation.md (results, method, limitations)
 data/      input files (git-ignored)
@@ -147,7 +182,7 @@ Python venv, folder structure, `.gitignore` that keeps the sample data out of gi
 | compliance | underpass clearances vs Schedule B §2.6.2; IRC:SP:84 design speed (vs the Schedule D deviation list), minimum radius, gradients; vertical-curve K vs the DPR's stated minimum |
 | data integrity | formula-error cells (#REF!, #N/A, ...) in the DPR spreadsheets; curve data not stated |
 
-On the sample DPR: **153 findings** (4 Critical, 82 Major, 56 Minor, 11 Advisory). Count, arithmetic, numbering
+On the sample DPR: **140 findings** (4 Critical, 85 Major, 40 Minor, 11 Advisory). Count, arithmetic, numbering
 and empty-appendix findings were confirmed by hand against the PDF text. Completeness findings are
 medium confidence because they depend on the chainage map.
 
@@ -218,6 +253,28 @@ medium confidence because they depend on the chainage map.
   and are not compared; sign BOQ lines are grouped by plate shape, Schedule C by sign type, so they are not paired;
   main report facts.
 
+### Stage D (cont.) – BOQ pavement volumes (`check_boq_layer_thickness`)
+- No cross-section quantity sheets came with the DPR, so each BOQ abstract is checked against itself: a layer's
+  volume divided by the area of the coat sprayed on it gives the thickness the estimate assumes (BC and DBM over
+  the BC tack coat, WMM over the prime coat), compared with the pavement design report (Table 9-1). Rigid
+  pavement: PQC / DLC volume ratio vs the design thickness ratio (Table 9-2).
+- Main carriageway: BC 40 mm, DBM 50 mm, WMM 250 mm, PQC/DLC 2.0, all as designed.
+- Findings: service roads WMM 77 mm (design 250) and PQC/DLC 1.53 (design 2.0); junctions WMM 125 mm and BC 45 mm.
+
+### Stage E – alignment KMZ (`src/kmz.py`, `check_kmz_alignment`)
+- Reads the Google Earth export of the design centre line: 564 station ticks (one per 100 m, labelled
+  116+670 to 172+898) and the 100 circular arcs, telling the AutoCAD layers apart by colour and shape.
+- Checks station spacing against chainage, every arc's start, end and radius against the curve report, and the
+  project end.
+- Result: all 564 stations are 100 m apart within 1 m and all 100 arcs match the curve report within 2 m and
+  1 % of radius, so the KMZ and the curve report describe the same alignment (no finding). A planted 10 % radius
+  change is caught.
+
+### Stage F/H – intake and second DPR (`config/project.yaml`, `src/project.py`)
+- Every reader takes its paths from one project file; missing documents are skipped instead of stopping the run.
+- The web app's Documents page lists each configured document as found or missing.
+- Not yet run on a second DPR: none was provided with the hackathon data.
+
 ### Phase 5 – evidence and export (`src/report.py`)
 - Locates each cited value on its PDF page (chainage, label or number; serial numbers as whole
   words only) and renders a crop with the row highlighted. 76 of 76 evidence items located.
@@ -240,16 +297,86 @@ medium confidence because they depend on the chainage map.
 - Export of the findings confirmed as true as an Excel observation list.
 - Tested by clicking through in a browser: row selection, map selection, verdict saving and export.
 
+### Stage G – web review app (`src/web.py`, `web/`)
+- FastAPI backend and a plain HTML/JS frontend (no build step). All findings load in one request; filtering,
+  search and the strip map run in the browser, so every click is instant.
+- Review: severity chips, strip map of the road, search and filters, detail with evidence crops; a crop or
+  "open full page" shows the whole source page, rendered on demand and cached.
+- Keyboard review: J/K next/previous, T/F/U verdict (then jumps to the next finding), / search.
+- Verdicts are saved to `out/findings/verdicts.csv` (the file `evaluate.py` reads), keyed by check and title so
+  they survive re-runs that renumber the findings.
+- Exports: Excel observation list and a Word observation letter grouped by severity (confirmed findings; hold
+  Shift for all).
+- Compare: save the current findings as a baseline, re-run on the revised DPR, see what was resolved and what is new.
+- Run: start the whole pipeline from the browser and watch each step.
+- Deployable with the Dockerfile; API documentation at `/api/docs`.
+
+### Drawing reader fixes (5 Dec, from a code review)
+- Curve boxes: `e(%) = NR` accepted; a box clipped at a match line (`HIP CH. 152+038.`) merged with its complete copy;
+  the page bookkeeping of repeated boxes fixed. Removed two false findings (incomplete box, phantom R = 28902 m curve).
+- Profile: sheet coverage uses only the axis ticks; `TYPE:BOX` read as a box culvert.
+- Structure tables: `B.C.`/`P.C.`, `CANAL SYPHON`, `FOB`, `FLYOVER`, the `LUVP` typo, `RECON` and `N CONS.` now read
+  (unknown types 12 → 1, unknown actions 5 → 0); mixed spans (`4X35+16X30`) kept whole instead of the last group.
+  Removed seven false "no structure table on the drawings" findings.
+- Drawing caches are keyed by the source file (path, size, time), so another DPR never reuses old results.
+- Findings: 157 → 148, none added. Later (rotated tables, sign inventory): 148 → 137 → 140.
+
+### Stage J – assistant, compliance check, letter preview, signs, rotated tables (5 Dec)
+- **Ask the DPR** (`src/assistant.py`, web "Ask" tab): a chat assistant that answers from the review data through tools
+  (search findings, open a finding, schedule items near a chainage, curve and grade at a chainage, all items of a
+  kind, documents). Answers cite finding ids and document pages; the tools used are shown under each answer.
+- **Compliance statement check** (`src/compliance.py`, Compare tab): the AI maps each reply of the consultant to an
+  observation; a claimed fix is verified by the re-run (if the check still raises the finding the fix is not verified);
+  a disagreement is weighed by the AI against the rule and evidence. A sample statement is in
+  `docs/sample_compliance_statement.txt`. The Word letter now shows finding ids so replies can quote them.
+- **Letter preview** (Letter button): the observation letter in the browser before downloading Word, with AI wording
+  marked.
+- **Rotated structure tables**: tables drawn along the alignment at any angle are read by projecting the words onto
+  their own text direction (176 tables, was 166); 11 false "no structure table" findings removed. A table that sits
+  against another table (p. 34, 148+730) is still missed.
+- **Sign inventory** (`src/signs.py`, check `sign_inventory_mismatch`): Stop signs from the word STOP inside a red
+  octagon (65 drawn vs 68 in Schedule C – consistent; STOP road markings are excluded); symbol-only signs found as
+  groups of red / yellow vector pieces, cropped, and classified by a vision model (`gemini-3.1-flash-lite`) in
+  contact sheets of 24, then compared with Schedule C groups I (regulatory), II (cautionary), IV (object hazard markers).
+  On the sample DPR: 1,027 candidate symbols, 43 vision calls; drawn vs Schedule C – regulatory 270 vs 529, warning
+  triangles 308 vs 487, object hazard markers 333 vs 454 (three low-confidence Minor findings: detection can miss
+  signs that touch other objects of the same colour).
+- **Faster runs**: slow document readers are cached on disk keyed by the source files (`src/diskcache.py`): the pavement
+  report, the governing-manual scan and the curve report; a full check run takes under a minute.
+
+### Stage I – AI reasoning layer (`src/llm.py`, `src/ai_review.py`)
+- `llm.py`: one door to the model – Gemini API models, Google's open **Gemma 4** model (through the same API), or a
+  local model through Ollama; temperature 0, JSON output checked against a schema, retries on overload, a disk cache
+  so re-runs cost nothing, and a **fallback chain**: when a model's free daily quota runs out the next one is used
+  (`gemini-3.5-flash-lite` → `gemma-4-31b-it` → `gemini-3.1-flash-lite` → `gemma-4-26b-a4b-it`). Each opinion records
+  the model that wrote it.
+- **Data privacy / local deployment.** Gemma is an open-weights model: the same model the demo calls through Google's
+  free API can run on NHAI's own server with Ollama (`provider: ollama` in `config/project.yaml`), so DPR documents
+  never leave NHAI. Gemma 4 31B needs a server with a GPU (about 20 GB of memory); a small Gemma runs on a laptop CPU
+  but slowly (tens of seconds per finding). The demo laptop (16 GB RAM, no GPU) uses the API.
+- `ai_review.py`: for each finding it extracts the real source text around every piece of evidence (table rows
+  and headings on schedule pages, labels around a drawing symbol, the Excel row with its header, slide text) and
+  asks for a second opinion, a reason, what to check next and letter wording.
+- Guard: `invented_numbers()` rejects letter wording with numbers not in the evidence.
+- `config/ai_notes.yaml`: how a check works, given to the model with that check's findings (for example that existing
+  and design chainages differ by design, or that this DPR's road furniture sheets carry structure tables). Added when
+  the AI misjudged a whole family; re-run one family with `--checks <name> --redo`. Result on the sample DPR:
+  81 likely true, 50 needs engineer, 17 likely false.
+- Executive summary: groups findings by root cause, lists top risks and what to ask the consultant.
+- Web app: AI badge in the list, AI opinion box on each finding, AI filter, an "AI summary" tab with a run button;
+  the Word letter uses the AI wording when available.
+- `evaluate.py` reports AI–officer agreement and how many officer-False findings the AI had flagged.
+
 ### Phase 7 – evaluation (`src/evaluate.py`, `tests/`, `docs/evaluation.md`)
 
 | Measure | Result on the sample DPR |
 |---|---|
 | Extraction coverage | 97.8% of table words, 100% of chainages (96 pages) |
 | Value agreement | 99.2% of extracted numbers found on their PDF row (misses are correct values on wrapped rows) |
-| Planted-error recall | 18 / 18 known errors caught (schedule, IRC/alignment, drawing, pavement, structure-table cases) |
+| Planted-error recall | 19 / 19 known errors caught (schedule, IRC/alignment, KMZ, drawing, pavement, structure-table cases) |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical |
 | Run time | ~75 s for the full pipeline on a laptop |
-| Precision | pending officer review of the 153 findings in the review screen |
+| Precision | pending officer review of the 140 findings in the review screen |
 
 - `evaluate.py` looks up every extracted number on its PDF row automatically, and reads precision
   from the officer verdicts.
@@ -265,19 +392,27 @@ medium confidence because they depend on the chainage map.
 | Phase | Work | Status |
 |---|---|---|
 | 4 (rules) | Confirm IRC limits against the 2019 edition of IRC:SP:84; vertical-curve K against IRC:SP:23 itself; spiral and superelevation checks once the data is available | partly done – SP:84-2014 rules implemented |
-| 3 / 4 | Link more documents: DPR main report structure tables, PATSC slides, cost estimate (Excel), Schedule C facilities | to do |
+| 3 / 4 | Link more documents: PATSC slides, cost estimate, Schedule C facilities done; DPR main report facts and traffic survey | partly done |
+| C | Other sign types on the road furniture drawings (warning, mandatory, STOP) vs Schedule C and the BOQ plate counts | to do: signs are drawn in several geometries, needs more work |
+| H | Run on a second DPR | ready (project file), not run: no second DPR provided |
 | 4 | Cost-estimate arithmetic (abstracts = sum of items; PATSC cost = estimate) | done (stage D) |
-| 6 | Review screen: observation letter in Word format; open the PDF page from the evidence | optional extras |
-| 7 | Record officer verdicts for all 153 findings and report precision (overall and per family) | in progress – measurement built, review pending |
+| 6 | Review screen: observation letter in Word format; open the PDF page from the evidence | done (web app) |
+| 7 | Record officer verdicts for all 140 findings and report precision (overall and per family) | in progress – measurement built, review pending |
 | 8 | Concept note, technical documentation, demo video, sample outputs, packaged code | to do |
 | later | Optional local LLM (Ollama) to word observations, never to add facts; reading drawings (plan & profile) | stretch |
 
 ### Known limitations
 - Schedule A utility tables (Annex III) extract with merged columns; their totals are not checked yet.
-- Schedules C and D are extracted but not yet mapped to item kinds.
 - Completeness findings depend on the existing → design chainage map; a large local shift could
   produce a false "not covered" finding. They are marked medium confidence for that reason.
-- Drawings (plan & profile, road furniture, cross sections) are not read yet.
+- Drawings: plan & profile curve boxes and culverts, TCS layers, road-furniture structure tables, chevrons, Stop signs
+  and (by vision) other sign symbols are read; dimensioned widths are not. Sign counts by vision are approximate.
+  No cross-section quantity drawings came with the DPR.
+- Structure detail tables drawn rotated along the alignment are read (11 more tables); one table that sits against
+  another (p. 34, 148+730) is still missed.
+- AI layer on the free tier: daily caps per model (Flash Lite 500, Gemma 4 14,400, Hydrogen 20); one full review is
+  about 150 requests. Gemma on the API is often "busy" (503) and is slower. Production: a local model or a paid tier.
+  Free-tier prompts may be used by Google to improve its products, so real DPRs should use the local mode.
 
 ---
 

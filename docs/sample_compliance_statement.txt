@@ -1,0 +1,22 @@
+COMPLIANCE STATEMENT – Observations on the Draft DPR, NH-753B Netrang – Sagbara (4-laning)
+(Sample written for the demo; not from the consultant.)
+
+Obs. F001 – Curve at Ch. 138+690, R = 230 m: Complied. The alignment has been revised and the radius increased to
+260 m; revised curve report and plan & profile sheets enclosed.
+
+Obs. F002 – Curve at Ch. 139+812: The stretch passes through the Ghansera reserve forest boundary where land is not
+available. A relaxation is sought and the curve is retained at R = 230 m with advance warning signs and a speed limit.
+
+Obs. F004 – Curve at Ch. 143+785: Complied, radius revised to 250 m.
+
+Obs. F037 – Culvert at design Ch. 140+660 smaller than existing: Complied. Proposed size revised to 1 x 3.0 m to
+match the existing vent way.
+
+Obs. F073 – Governing manual: The reference to IRC:SP:73-2018 in Schedule D is a typographical error; the project is
+designed to IRC:SP:84-2019 throughout. Schedule D will be corrected.
+
+Obs. F086 – WMM quantity in Abs-SR(RE): The service road is a rigid pavement section; WMM is provided only as a
+drainage layer below DLC, so the lower quantity is correct.
+
+Obs. F127 – Junction at 119+160 changed from T to cross junction: As per the traffic survey a new village road joins
+from the RHS, hence a cross junction is proposed.

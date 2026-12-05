@@ -122,8 +122,13 @@ def planted_errors() -> dict:
 
 def precision() -> dict:
     findings = json.loads((ROOT / "out/findings/findings_final.json").read_text(encoding="utf-8"))
-    verdicts = {r["finding_id"]: r["verdict"] for r in read_csv(ROOT / "out/findings/verdicts.csv")}
     meta = {f["finding_id"]: f for f in findings}
+    by_key = {f"{f['check']}|{f['title']}": f["finding_id"] for f in findings}
+    verdicts = {}
+    for r in read_csv(ROOT / "out/findings/verdicts.csv"):  # matched by check|title: finding ids change between runs
+        fid = by_key.get(f"{r.get('check')}|{r.get('title')}") if r.get("check") else r["finding_id"]
+        if fid:
+            verdicts[fid] = r["verdict"]
 
     def score(ids):
         t = sum(verdicts.get(i) == "✅ True" for i in ids)
@@ -140,6 +145,31 @@ def precision() -> dict:
     return result
 
 
+def ai_agreement() -> dict:
+    """How the AI second opinion (src/ai_review.py) compares with the officer's verdicts."""
+    path = ROOT / "out/ai/opinions.json"
+    if not path.exists():
+        return {"note": "run src/ai_review.py"}
+    opinions = json.loads(path.read_text(encoding="utf-8"))
+    findings = json.loads((ROOT / "out/findings/findings_final.json").read_text(encoding="utf-8"))
+    officer = {f"{r['check']}|{r['title']}": r["verdict"] for r in read_csv(ROOT / "out/findings/verdicts.csv") if r.get("check")}
+    keys = {f"{f['check']}|{f['title']}" for f in findings}
+    counts = defaultdict(int)
+    for k in keys & opinions.keys():
+        counts[opinions[k]["opinion"]] += 1
+    pairs = [(opinions[k]["opinion"], officer[k]) for k in keys & opinions.keys() & officer.keys()
+             if officer[k] in ("✅ True", "❌ False") and opinions[k]["opinion"] != "needs_engineer"]
+    agree = sum((o == "likely_true") == (v == "✅ True") for o, v in pairs)
+    false_total = sum(v == "❌ False" for _, v in pairs)
+    false_caught = sum(o == "likely_false" and v == "❌ False" for o, v in pairs)
+    true_total = sum(v == "✅ True" for _, v in pairs)
+    true_kept = sum(o == "likely_true" and v == "✅ True" for o, v in pairs)
+    return {"findings_with_opinion": sum(counts.values()), "opinions": dict(counts),
+            "compared_with_officer": len(pairs), "agreement": round(agree / len(pairs), 3) if pairs else None,
+            "officer_false_flagged_by_ai": f"{false_caught} / {false_total}",
+            "officer_true_kept_by_ai": f"{true_kept} / {true_total}"}
+
+
 def timing() -> dict:
     rows = read_csv(OUT / "timing.csv")
     return {r["step"]: float(r["seconds"]) for r in rows} if rows else {"note": "run tests/time_pipeline.py"}
@@ -148,7 +178,7 @@ def timing() -> dict:
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     report = {"extraction_coverage": extraction_coverage(), "value_agreement": value_agreement(),
-              "linking": linking(), "planted_errors": planted_errors(), "precision": precision(),
+              "linking": linking(), "planted_errors": planted_errors(), "precision": precision(), "ai_agreement": ai_agreement(),
               "timing_seconds": timing()}
     (OUT / "evaluation.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(report, indent=2, ensure_ascii=False))
