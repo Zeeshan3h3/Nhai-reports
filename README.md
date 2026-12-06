@@ -48,7 +48,7 @@ data/ PDFs, Excel
    ▼  Phase 4  src/checks.py     checks → findings               → out/findings/findings.json
    ▼  Phase 5  src/report.py     evidence crops + Excel workbook → out/crops/*.png, DPR_review_findings.xlsx
    ▼  Phase 5b src/ai_review.py  AI second opinion, letter, summary → out/ai/opinions.json, summary.json
-   ▼  Phase 6  src/web.py        web review app (FastAPI)        → out/findings/verdicts.csv
+   ▼  Phase 6  src/web.py        web review app (FastAPI)        → out/dpr.db (SQLite: verdicts + audit trail)
                 (src/app.py is the earlier Streamlit screen; same verdict file)
    ▼  Phase 7  src/evaluate.py   accuracy, recall, run time      → out/eval/evaluation.json, docs/evaluation.md
 ```
@@ -293,7 +293,7 @@ medium confidence because they depend on the chainage map.
 - Findings table; selecting a row opens the detail panel with the observation, the evidence crops
   side by side (e.g. the Schedule A row next to the Schedule B row), requirement and suggested action.
 - Officer verdict (True / False / Unsure) and remarks, saved to `out/findings/verdicts.csv` so they
-  survive restarts.
+  survive restarts (the later web app keeps them in SQLite; see Stage G).
 - Export of the findings confirmed as true as an Excel observation list.
 - Tested by clicking through in a browser: row selection, map selection, verdict saving and export.
 
@@ -303,8 +303,13 @@ medium confidence because they depend on the chainage map.
 - Review: severity chips, strip map of the road, search and filters, detail with evidence crops; a crop or
   "open full page" shows the whole source page, rendered on demand and cached.
 - Keyboard review: J/K next/previous, T/F/U verdict (then jumps to the next finding), / search.
-- Verdicts are saved to `out/findings/verdicts.csv` (the file `evaluate.py` reads), keyed by check and title so
-  they survive re-runs that renumber the findings.
+- Verdicts are saved in a SQLite database (`out/dpr.db`, `src/db.py`) with the reviewer's name (typed once in
+  the name box), keyed by check and title so they survive re-runs that renumber the findings.
+  `out/findings/verdicts.csv` is written alongside as an export for `evaluate.py`.
+- Audit trail: every verdict change, export, letter download, baseline, pipeline run, AI review and
+  compliance check is logged with who and when. The log is append-only: database triggers block any
+  update or delete. The Audit tab shows it, with a "review memory" table of how often officers
+  confirmed or rejected each check.
 - Exports: Excel observation list and a Word observation letter grouped by severity (confirmed findings; hold
   Shift for all).
 - Compare: save the current findings as a baseline, re-run on the revised DPR, see what was resolved and what is new.
@@ -400,7 +405,8 @@ medium confidence because they depend on the chainage map.
 | 6 | Review screen: observation letter in Word format; open the PDF page from the evidence | done (web app) |
 | 7 | Record officer verdicts for all 140 findings and report precision (overall and per family) | done – 81.6%; causes of the 25 false findings and their fixes in docs/evaluation.md |
 | 7b | Fix the causes found in review (use drawing structure tables for existing → proposed pairing, Y→T junction rule, gradient tolerance, service-road crust) | to do |
-| 8 | Concept note, technical documentation, demo video, sample outputs, packaged code | to do |
+| 8 | Concept note, technical documentation, demo video, sample outputs, packaged code | done – submitted; demo video: https://drive.google.com/drive/folders/1kst-L3aVaI-zjjT2zAIpV3El_AMAQdAc |
+| later | Product layer: user accounts, NHAI sign-in, role-based authorization, designed interface | not built (the tool records a typed reviewer name only) |
 | later | Optional local LLM (Ollama) to word observations, never to add facts; reading drawings (plan & profile) | stretch |
 
 ### Known limitations
