@@ -12,7 +12,7 @@ sample itself. Every number below is reproducible with the commands in the last 
 | Rows located on their page | **99.9%** (1,334 / 1,336 items with a chainage) | same |
 | Planted-error recall | **19 / 19** caught (10 schedule, 5 IRC/alignment incl. KMZ, 3 drawing, 1 pavement) | `tests/inject_errors.py`: 19 known errors planted, full re-run |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical in both documents | `src/linker.py` |
-| Precision of findings | **pending officer review** (140 findings) | review screen verdicts → `src/evaluate.py` |
+| Precision of findings | **81.6%** (111 True / 136 decided; 4 Unsure) – all 140 findings reviewed; 95.7% for high-confidence findings | review screen verdicts → `src/evaluate.py` (section 4) |
 | Run time | **75 s** for the full pipeline on a laptop (reader 60 s, report 12 s, items + linking + checks 3 s) | `tests/time_pipeline.py` |
 
 ## 1. Extraction
@@ -93,8 +93,9 @@ IRC compliance on the alignment (curve report, Excel), limits read from IRC:SP:8
   read only the 29 simple curves and wrongly reported no radius finding; fixed 2 Dec.)
 - 4 stretches run at the minimum design speed (80 km/h) without being listed in the Schedule D deviation
   list, which cl. 2.2.2 requires (one verified by hand: about 1.06 km before a listed deviation starts).
-- 2 grades exceed the 3.3% limiting gradient by a few thousandths (3.302%, 3.304%); 28 grades lie between
-  the ruling and limiting gradient (one advisory finding).
+- 2 grades exceed the 3.3% limiting gradient by a few thousandths (3.302%, 3.304%); marked False in review
+  (rounding), the check now needs a tolerance. 28 grades lie between the ruling and limiting gradient
+  (one advisory finding).
 - All vertical curves meet the minimum K the curve report itself states.
 - Superelevation in the curve report follows cl. 2.9.3 (7% only below 400 m). The plan & profile drawings show 5% on
   7 curves where the curve report has 7% (drawing vs curve report finding).
@@ -110,10 +111,62 @@ Confirmed by hand against the PDF text so far: both summary-count mismatches in 
 appendix page, a guard-rail row where LHS + RHS ≠ total, the retaining-wall total 3 m off the sum of
 its 259 rows, a rebuilt box culvert smaller than the existing one, and the skipped serial numbers.
 
-**Precision for all 140 findings is pending the officer review** in the review screen; this section
-will be updated with overall precision and precision per family once verdicts are recorded.
-Completeness findings are expected to be the weakest, because they depend on the existing → design
-chainage map (see limitations).
+### Precision (officer review of all 140 findings)
+
+Every finding was opened in the review screen and checked against the source pages, drawings and
+spreadsheets, then marked True (a real discrepancy worth raising), False (not a real problem) or Unsure.
+Verdicts, remarks and reviewer names are stored in the append-only audit trail. 101 of the 140 were first
+checked against the source documents by an AI assistant, recorded in the audit trail as "Claude pre-check",
+and the reviewer settled the judgement calls (for example, how to treat minor village accesses).
+Notes per finding are in [`review_notes.md`](review_notes.md).
+
+| | Reviewed | True | False | Unsure | Precision |
+|---|---|---|---|---|---|
+| **All findings** | 140 | 111 | 25 | 4 | **81.6%** |
+| count | 8 | 8 | 0 | 0 | 100% |
+| arithmetic | 3 | 3 | 0 | 0 | 100% |
+| compliance | 28 | 26 | 2 | 0 | 92.9% |
+| consistency | 49 | 35 | 10 | 4 | 77.8% |
+| completeness | 52 | 39 | 13 | 0 | 75.0% |
+| Critical | 4 | 4 | 0 | 0 | 100% |
+| Major | 85 | 70 | 14 | 1 | 83.3% |
+| Minor | 40 | 32 | 5 | 3 | 86.5% |
+| Advisory | 11 | 5 | 6 | 0 | 45.5% |
+| high confidence | 46 | 44 | 2 | 0 | **95.7%** |
+| medium confidence | 91 | 67 | 23 | 1 | 74.4% |
+
+The 4 Unsure findings are the sign and chevron counts read from the road furniture drawings by symbol
+detection; they were not counted by hand.
+
+**Why findings were false.** The 25 false findings come from a few causes, each with a clear fix:
+
+| Cause | False findings | Fix |
+|---|---|---|
+| Structure matching uses the estimated existing → design chainage and matches only like with like (culvert to culvert). The road furniture drawings state the pairing explicitly (e.g. existing 6 m box culvert at ex 133+260 → 1 x 7 m minor bridge at 131+038), so one rebuilt structure appeared as two findings: "existing not covered" and "rebuilt without existing". | 12 | Use the drawings' existing → proposed structure tables first, match across types (culvert → bridge / PUP), nearest chainage only as a fallback |
+| Existing Y junction redrawn as a T: a standard safety improvement, not a discrepancy | 6 | Flag a junction only when the number of legs changes |
+| Label or table present on the drawing but not read by the parser | 2 | Text search for the chainage on the sheet before raising |
+| Gradient 3.302% / 3.304% against a 3.3% limit (rounding) | 2 | Rounding tolerance |
+| Service-road cost sheet compared with the main-carriageway crust | 1 | Use the service-road crust (pavement report Tables 9-3/9-4) |
+| Other (junction BC 45 vs 40 mm within normal allowance; a PUP replacing a culvert read as a type mismatch) | 2 | Tolerance; treat replacement by a different structure type as covered |
+
+Fixing the first cause alone would remove about half of the false findings. The review also found a real
+problem the checks missed: an existing 2.6 m box culvert (Schedule A row 44, ex 142+950) that appears in
+neither Schedule B nor the drawings, because the matcher had paired it with the wrong new culvert.
+
+**Notable confirmed findings.**
+- Schedule D names IRC:SP:73 (the two-lane manual) for a four-lane project.
+- The plan & profile drawings show 5% superelevation on 7 curves where the curve report has 7%. This is a
+  repeated drawing error: V²/225R exceeds 7% on these curves, so 7% is right.
+- Schedule B lists the 142+990 bridge under "Additional New Bridges", although an existing 4 x 8 m bridge
+  stands there and the drawings and PATSC slides say reconstruction.
+- A 2 x 30 m minor bridge in Schedule B (150+250) appears in neither drawing set.
+- The cost estimate has 1,321 formula-error cells.
+- Design BC 40 mm and rigid GSB 200 mm are below the Schedule B minimum crust (50 mm, 300 mm).
+
+**AI second opinion against the officer.** The AI layer gave an opinion on all 140 findings. On the 98 it
+judged as likely true or likely false, it agreed with the officer on 77.6%. It kept 70 of 82 officer-True
+findings, and it flagged 6 of the 16 officer-False findings it judged. It is useful for triage but does not
+replace the review, which is why the officer's verdict always decides.
 
 ## Chainage map check
 

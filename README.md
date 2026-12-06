@@ -376,7 +376,8 @@ medium confidence because they depend on the chainage map.
 | Planted-error recall | 19 / 19 known errors caught (schedule, IRC/alignment, KMZ, drawing, pavement, structure-table cases) |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical |
 | Run time | ~75 s for the full pipeline on a laptop |
-| Precision | pending officer review of the 140 findings in the review screen |
+| Precision | 81.6% (111 True / 136 decided, 4 Unsure) after review of all 140 findings; 95.7% for high-confidence findings |
+| AI–officer agreement | 77.6% on the 98 findings the AI judged likely true / likely false |
 
 - `evaluate.py` looks up every extracted number on its PDF row automatically, and reads precision
   from the officer verdicts.
@@ -397,7 +398,8 @@ medium confidence because they depend on the chainage map.
 | H | Run on a second DPR | ready (project file), not run: no second DPR provided |
 | 4 | Cost-estimate arithmetic (abstracts = sum of items; PATSC cost = estimate) | done (stage D) |
 | 6 | Review screen: observation letter in Word format; open the PDF page from the evidence | done (web app) |
-| 7 | Record officer verdicts for all 140 findings and report precision (overall and per family) | in progress – measurement built, review pending |
+| 7 | Record officer verdicts for all 140 findings and report precision (overall and per family) | done – 81.6%; causes of the 25 false findings and their fixes in docs/evaluation.md |
+| 7b | Fix the causes found in review (use drawing structure tables for existing → proposed pairing, Y→T junction rule, gradient tolerance, service-road crust) | to do |
 | 8 | Concept note, technical documentation, demo video, sample outputs, packaged code | to do |
 | later | Optional local LLM (Ollama) to word observations, never to add facts; reading drawings (plan & profile) | stretch |
 
