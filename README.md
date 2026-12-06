@@ -376,7 +376,7 @@ medium confidence because they depend on the chainage map.
 | Planted-error recall | 19 / 19 known errors caught (schedule, IRC/alignment, KMZ, drawing, pavement, structure-table cases) |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical |
 | Run time | ~75 s for the full pipeline on a laptop |
-| Precision | 81.6% (111 True / 136 decided, 4 Unsure) after review of all 140 findings; 95.7% for high-confidence findings |
+| Precision | 81.6% (111 True / 136 decided, 4 Unsure); all 140 findings reviewed against the source documents (schedules, drawings, spreadsheets, reports); 95.7% for high-confidence findings |
 | AI–officer agreement | 77.6% on the 98 findings the AI judged likely true / likely false |
 
 - `evaluate.py` looks up every extracted number on its PDF row automatically, and reads precision

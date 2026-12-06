@@ -12,7 +12,7 @@ sample itself. Every number below is reproducible with the commands in the last 
 | Rows located on their page | **99.9%** (1,334 / 1,336 items with a chainage) | same |
 | Planted-error recall | **19 / 19** caught (10 schedule, 5 IRC/alignment incl. KMZ, 3 drawing, 1 pavement) | `tests/inject_errors.py`: 19 known errors planted, full re-run |
 | Linking | 21/22 existing bridges linked (1 on bypassed old road); 126/126 TCS segments identical in both documents | `src/linker.py` |
-| Precision of findings | **81.6%** (111 True / 136 decided; 4 Unsure) – all 140 findings reviewed; 95.7% for high-confidence findings | review screen verdicts → `src/evaluate.py` (section 4) |
+| Precision of findings | **81.6%** (111 True / 136 decided; 4 Unsure); 95.7% for high-confidence findings | all 140 findings reviewed against the source documents (schedules, drawings, spreadsheets, reports); verdicts → `src/evaluate.py` (section 4) |
 | Run time | **75 s** for the full pipeline on a laptop (reader 60 s, report 12 s, items + linking + checks 3 s) | `tests/time_pipeline.py` |
 
 ## 1. Extraction
@@ -113,12 +113,14 @@ its 259 rows, a rebuilt box culvert smaller than the existing one, and the skipp
 
 ### Precision (officer review of all 140 findings)
 
-Every finding was opened in the review screen and checked against the source pages, drawings and
-spreadsheets, then marked True (a real discrepancy worth raising), False (not a real problem) or Unsure.
-Verdicts, remarks and reviewer names are stored in the append-only audit trail. 101 of the 140 were first
-checked against the source documents by an AI assistant, recorded in the audit trail as "Claude pre-check",
-and the reviewer settled the judgement calls (for example, how to treat minor village accesses).
-Notes per finding are in [`review_notes.md`](review_notes.md).
+**Method: every finding was reviewed against the source documents.** For each of the 140 findings the
+evidence was checked in the original DPR files: Schedules A–D, the plan & profile and road furniture
+drawings, the curve report and cost estimate spreadsheets, the pavement design report and the PATSC slides.
+Each finding was then marked True (a real discrepancy worth raising), False (not a real problem) or Unsure,
+with a remark citing the page or sheet that decided it. The reviewer decided every verdict; for 101
+findings an AI assistant first gathered the evidence from these documents and proposed a verdict, which
+the audit trail records as "Claude pre-check". Verdicts, remarks and reviewer names are stored in the
+append-only audit trail. Notes per finding are in [`review_notes.md`](review_notes.md).
 
 | | Reviewed | True | False | Unsure | Precision |
 |---|---|---|---|---|---|

@@ -1,6 +1,8 @@
 # Officer review notes
 
-Notes from reviewing the findings one by one: false findings, tool bugs and wording issues.
+Notes from reviewing all 140 findings one by one against the source documents (Schedules A–D, plan & profile
+and road furniture drawings, curve report and cost estimate spreadsheets, pavement design report, PATSC slides):
+false findings, tool bugs and wording issues. Each entry names the page or sheet that decided it.
 They feed two things: the fixes made after the review, and the precision figures in `evaluation.md`
 (precision as first reviewed, and after the fixes).
 
